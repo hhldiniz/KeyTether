@@ -41,8 +41,10 @@ as_user() {
     su phablet -s /bin/sh -c "$1"
 }
 
-# Key events received by the host while the user types "Hi!".
+# Key events received by the host while the user runs the command $1, by
+# default typing "Hi!".
 typed_keys() {
+    command=${1:-'type_text "Hi!"'}
     device=
     for event in /sys/class/input/event*; do
         if [ "$(cat "$event/device/id/bustype")" = 0003 ]; then
@@ -53,7 +55,7 @@ typed_keys() {
     dd if="$device" of=/tmp/events bs=24 count=100 2>/dev/null &
     reader=$!
     sleep 0.5
-    as_user 'type_text "Hi!"' >&2
+    as_user "$command" >&2
     sleep 1
     kill $reader 2>/dev/null
     od -An -v -w24 -tu2 /tmp/events | awk '$9 == 1 { printf "%s%s:%s", sep, $10, $11; sep = " " }'
@@ -90,6 +92,10 @@ check "/dev/hidg0 owned by the user" equals "$(stat -c '%U %a' /dev/hidg0)" "pha
 check "host sees the serial port after" test -e /dev/ttyACM0
 check "USB network kept after" equals "$(gadget_network)" "1 10.15.19.82/24"
 check "host receives the typed keys" equals "$(typed_keys)" "$EXPECTED_KEYS"
+# ABNT2: "/" is the International1 key (KEY_RO, past the old descriptor's
+# range), "é" the dead acute key then E, "~" AltGr with the tilde key.
+check "host receives ABNT2 keys" equals "$(typed_keys 'KEYTETHER_LAYOUT=br type_text "/é~"')" \
+    "89:1 89:0 26:1 26:0 18:1 18:0 100:1 40:1 100:0 40:0"
 check "status succeeds" keytether-gadget status
 check "up again succeeds" keytether-gadget up --user phablet
 check "up again adds no function" equals "$(ls $G/g1/functions | tr '\n' ' ')" "acm.gs0 ecm.usb0 hid.keytether "

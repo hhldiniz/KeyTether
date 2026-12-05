@@ -1,8 +1,30 @@
 .pragma library
 
-// On-screen keyboard layout (US). Keys are identified by their
+// On-screen keyboard layouts. A USB keyboard sends key positions and the
+// computer turns them into characters with its own layout, so the labels
+// follow the layout chosen for the computer. Keys are identified by their
 // KeyboardEvent.code name, which the Rust backend maps to HID usages.
 // "width" is in key units; every row adds up to 15 units.
+
+// Layouts the computer may use. The ids match the backend's.
+var layouts = [
+    { id: "us", name: "English (US)", shortName: "US" },
+    { id: "br", name: "Português (Brasil, ABNT2)", shortName: "ABNT2" }
+]
+
+function find(id) {
+    for (var i = 0; i < layouts.length; i++) {
+        if (layouts[i].id === id)
+            return layouts[i]
+    }
+    return layouts[0]
+}
+
+// Layout to start with: the phone's language is the best guess for the
+// computer's layout.
+function defaultLayout(localeName) {
+    return localeName.indexOf("pt_BR") === 0 ? "br" : "us"
+}
 
 function key(code, label, shiftLabel, width) {
     return { code: code, label: label, shiftLabel: shiftLabel || label, width: width || 1 }
@@ -18,13 +40,58 @@ function letters(chars) {
     })
 }
 
-var digitRow = [
-    key("Backquote", "`", "~"),
-    key("Digit1", "1", "!"), key("Digit2", "2", "@"), key("Digit3", "3", "#"),
-    key("Digit4", "4", "$"), key("Digit5", "5", "%"), key("Digit6", "6", "^"),
-    key("Digit7", "7", "&"), key("Digit8", "8", "*"), key("Digit9", "9", "("),
-    key("Digit0", "0", ")"), key("Minus", "-", "_"), key("Equal", "=", "+"),
-    special("Backspace", "⌫", 2)
+// Digit keys with their shifted symbols, in key order from 1 to 0.
+function digits(shifted) {
+    return "1234567890".split("").map(function (d, i) {
+        return key("Digit" + d, d, shifted[i])
+    })
+}
+
+var us = [
+    [key("Backquote", "`", "~")]
+        .concat(digits(["!", "@", "#", "$", "%", "^", "&", "*", "(", ")"]))
+        .concat([key("Minus", "-", "_"), key("Equal", "=", "+"),
+                 special("Backspace", "⌫", 2)]),
+
+    [special("Tab", "Tab", 1.5)]
+        .concat(letters("qwertyuiop"))
+        .concat([key("BracketLeft", "[", "{"), key("BracketRight", "]", "}"),
+                 key("Backslash", "\\", "|", 1.5)]),
+
+    [special("CapsLock", "Caps", 1.75)]
+        .concat(letters("asdfghjkl"))
+        .concat([key("Semicolon", ";", ":"), key("Quote", "'", "\""),
+                 special("Enter", "Enter", 2.25)]),
+
+    [special("ShiftLeft", "Shift", 2.25)]
+        .concat(letters("zxcvbnm"))
+        .concat([key("Comma", ",", "<"), key("Period", ".", ">"), key("Slash", "/", "?"),
+                 special("ShiftRight", "Shift", 2.75)])
+]
+
+// ABNT2 has two more keys than US: "\ |" next to the left Shift and "/ ?"
+// next to the right one. Its Enter spans two rows, so it is shown on both.
+// ´ ` ~ ^ ¨ are dead keys: they accent the next letter.
+var br = [
+    [key("Backquote", "'", "\"")]
+        .concat(digits(["!", "@", "#", "$", "%", "¨", "&", "*", "(", ")"]))
+        .concat([key("Minus", "-", "_"), key("Equal", "=", "+"),
+                 special("Backspace", "⌫", 2)]),
+
+    [special("Tab", "Tab", 1.5)]
+        .concat(letters("qwertyuiop"))
+        .concat([key("BracketLeft", "´", "`"), key("BracketRight", "[", "{"),
+                 special("Enter", "Enter", 1.5)]),
+
+    [special("CapsLock", "Caps", 1.75)]
+        .concat(letters("asdfghjkl"))
+        .concat([key("Semicolon", "ç", "Ç"), key("Quote", "~", "^"),
+                 key("Backslash", "]", "}"), special("Enter", "Enter", 1.25)]),
+
+    [special("ShiftLeft", "Shift", 1.25), key("IntlBackslash", "\\", "|")]
+        .concat(letters("zxcvbnm"))
+        .concat([key("Comma", ",", "<"), key("Period", ".", ">"), key("Slash", ";", ":"),
+                 key("IntlRo", "/", "?"), special("ShiftRight", "Shift", 1.75)])
 ]
 
 var functionRow = [special("Escape", "Esc")]
@@ -32,21 +99,6 @@ var functionRow = [special("Escape", "Esc")]
         return special("F" + n, "F" + n)
     }))
     .concat([special("Delete", "Del", 2)])
-
-var topRow = [special("Tab", "Tab", 1.5)]
-    .concat(letters("qwertyuiop"))
-    .concat([key("BracketLeft", "[", "{"), key("BracketRight", "]", "}"),
-             key("Backslash", "\\", "|", 1.5)])
-
-var homeRow = [special("CapsLock", "Caps", 1.75)]
-    .concat(letters("asdfghjkl"))
-    .concat([key("Semicolon", ";", ":"), key("Quote", "'", "\""),
-             special("Enter", "Enter", 2.25)])
-
-var bottomRow = [special("ShiftLeft", "Shift", 2.25)]
-    .concat(letters("zxcvbnm"))
-    .concat([key("Comma", ",", "<"), key("Period", ".", ">"), key("Slash", "/", "?"),
-             special("ShiftRight", "Shift", 2.75)])
 
 var arrows = [
     special("ArrowLeft", "←"), special("ArrowUp", "↑"),
@@ -58,26 +110,29 @@ var navigation = [
     special("PageDown", "PgDn"), special("End", "End")
 ]
 
-function spaceRow(fnLayer) {
+// The space bar shows the layout's short name, as on phone keyboards.
+function spaceRow(fnLayer, layoutId) {
+    var name = find(layoutId).shortName
     return [
         special("ControlLeft", "Ctrl", 1.25),
         special("MetaLeft", "Super", 1.25),
         special("AltLeft", "Alt", 1.25),
-        key("Space", "", "", 5),
+        key("Space", name, name, 5),
         special("AltRight", "AltGr", 1.25),
-        // Switches the layout; not sent to the computer.
+        // Switches the layer; not sent to the computer.
         { code: "", label: "Fn", shiftLabel: "Fn", width: 1, special: true, fn: true }
     ].concat(fnLayer ? navigation : arrows)
 }
 
-// Rows of the layout. The Fn layer swaps the digit row for Esc, F1-F12 and
-// Delete, and the arrows for Home, Page Up, Page Down and End.
-function rows(fnLayer) {
+// Rows of the layout `layoutId`. The Fn layer swaps the digit row for Esc,
+// F1-F12 and Delete, and the arrows for Home, Page Up, Page Down and End.
+function rows(fnLayer, layoutId) {
+    var main = layoutId === "br" ? br : us
     return [
-        fnLayer ? functionRow : digitRow,
-        topRow,
-        homeRow,
-        bottomRow,
-        spaceRow(fnLayer)
+        fnLayer ? functionRow : main[0],
+        main[1],
+        main[2],
+        main[3],
+        spaceRow(fnLayer, layoutId)
     ]
 }

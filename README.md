@@ -4,11 +4,16 @@ An app that turns an Ubuntu Touch device into a wired keyboard.
 
 ## Features
 
-- **Keyboard**: a full on-screen US keyboard. Keys are sent while held, so the computer repeats
+- **Keyboard**: a full on-screen keyboard. Keys are sent while held, so the computer repeats
   them as usual. Modifiers (Shift, Ctrl, Alt, Super, AltGr) are latched: tap Ctrl, then C, to
   send Ctrl+C. **Fn** switches to Esc, F1-F12, Delete, Home, End, Page Up and Page Down.
 - **Text**: type with the phone's own keyboard and send the whole text at once, optionally
-  followed by Enter. Only characters on a US keyboard can be typed.
+  followed by Enter.
+- **Keyboard layouts**: English (US) and Portuguese (Brazil, ABNT2). A USB keyboard sends key
+  positions, and the computer turns them into characters with its own layout, so choose the
+  computer's layout with the keyboard button in the header. The keys are labelled for it, and
+  text is typed with it: on ABNT2, accented letters such as `é` and `ã` are typed with the dead
+  keys, and `ç` with its own key. The first layout is guessed from the phone's language.
 
 The app writes USB HID boot keyboard reports to a HID gadget device, `/dev/hidg0` by default.
 Set `KEYTETHER_HID_DEVICE` to use another path. The status bar shows whether the device is
@@ -37,7 +42,8 @@ sudo /opt/click.ubuntu.com/keytether.hhldiniz/current/keytether-gadget up
 - `status` shows whether the keyboard is set up and who can use it.
 
 The setup does not survive a reboot: run `up` again after restarting the phone. Changing the USB
-mode (for example, turning developer mode on or off) can also remove it.
+mode (for example, turning developer mode on or off) can also remove it. A keyboard set up by
+KeyTether 0.1 cannot send the ABNT2 `/ ?` key: run `down`, then `up`, to update it.
 
 Requirements on the phone:
 
@@ -53,6 +59,7 @@ example of `keytether-core`:
 
 ```sh
 cargo run -p keytether-core --example type_text -- "Hello, world!"
+KEYTETHER_LAYOUT=br cargo run -p keytether-core --example type_text -- "Olá, ação!"
 ```
 
 ## Project layout

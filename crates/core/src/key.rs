@@ -75,6 +75,10 @@ const NAMED_KEYS: &[(&str, u8)] = &[
     ("ArrowLeft", 0x50),
     ("ArrowDown", 0x51),
     ("ArrowUp", 0x52),
+    // Keys of ISO and ABNT2 keyboards: the one between left Shift and Z, and
+    // the one between the slash key and right Shift (ABNT2's "/ ?").
+    ("IntlBackslash", 0x64),
+    ("IntlRo", 0x87),
 ];
 
 /// A modifier key, reported as a bit in the first byte of a boot keyboard
@@ -171,6 +175,8 @@ mod tests {
     fn named_keys() {
         assert_eq!(Key::from_code("Enter"), Some(Key(0x28)));
         assert_eq!(Key::from_code("ArrowUp"), Some(Key(0x52)));
+        assert_eq!(Key::from_code("IntlBackslash"), Some(Key(0x64)));
+        assert_eq!(Key::from_code("IntlRo"), Some(Key(0x87)));
         assert_eq!(Key::from_code("Nope"), None);
     }
 

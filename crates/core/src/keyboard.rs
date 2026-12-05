@@ -1,8 +1,8 @@
 use crate::device::ReportSink;
 use crate::error::Error;
 use crate::key::{Input, Key, Modifier};
+use crate::layout::Layout;
 use crate::report::{KeyboardReport, KeyboardState};
-use crate::text::keystroke_for_char;
 
 /// A virtual keyboard that sends reports to a [`ReportSink`].
 ///
@@ -15,6 +15,7 @@ pub struct Keyboard<S> {
     sink: S,
     state: KeyboardState,
     latched: u8,
+    layout: Layout,
 }
 
 impl<S: ReportSink> Keyboard<S> {
@@ -23,7 +24,17 @@ impl<S: ReportSink> Keyboard<S> {
             sink,
             state: KeyboardState::default(),
             latched: 0,
+            layout: Layout::default(),
         }
+    }
+
+    /// The keyboard layout of the computer, used to type text.
+    pub fn layout(&self) -> Layout {
+        self.layout
+    }
+
+    pub fn set_layout(&mut self, layout: Layout) {
+        self.layout = layout;
     }
 
     pub fn sink(&self) -> &S {
@@ -71,14 +82,18 @@ impl<S: ReportSink> Keyboard<S> {
         self.send_state()
     }
 
-    /// Types `text` one character at a time, assuming a US layout on the
-    /// host. Characters that cannot be typed are skipped; their count is
-    /// returned.
+    /// Types `text` one character at a time, with the computer's
+    /// [`layout`](Self::layout). Characters that the layout cannot type are
+    /// skipped; their count is returned.
     pub fn type_text(&mut self, text: &str) -> Result<usize, Error> {
         let mut skipped = 0;
         for c in text.chars() {
-            match keystroke_for_char(c) {
-                Some((modifiers, key)) => self.tap(modifiers, key)?,
+            match self.layout.strokes(c) {
+                Some(strokes) => {
+                    for stroke in strokes {
+                        self.tap(stroke.modifiers, stroke.key)?;
+                    }
+                }
                 None => skipped += 1,
             }
         }
@@ -197,6 +212,26 @@ mod tests {
                 [0, 0, 0x0C, 0, 0, 0, 0, 0],
                 [0; 8],
                 [2, 0, 0x1E, 0, 0, 0, 0, 0],
+                [0; 8],
+            ]
+        );
+    }
+
+    #[test]
+    fn type_text_uses_the_layout() {
+        let mut kb = keyboard();
+        kb.set_layout(Layout::BrAbnt2);
+        assert_eq!(kb.layout(), Layout::BrAbnt2);
+        let skipped = kb.type_text("é/€").unwrap();
+        assert_eq!(skipped, 1);
+        assert_eq!(
+            bytes(&kb),
+            [
+                [0, 0, 0x2F, 0, 0, 0, 0, 0],
+                [0; 8],
+                [0, 0, 0x08, 0, 0, 0, 0, 0],
+                [0; 8],
+                [0, 0, 0x87, 0, 0, 0, 0, 0],
                 [0; 8],
             ]
         );
