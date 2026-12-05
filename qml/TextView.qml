@@ -2,7 +2,7 @@ import QtQuick 2.12
 import QtQuick.Layouts 1.3
 import Lomiri.Components 1.3
 
-import "layout.js" as Layout
+import "layout.js" as KeyLayout
 
 // Types text written with the phone's own keyboard on the computer.
 Item {
@@ -21,7 +21,7 @@ Item {
         message.text = skipped > 0
             ? i18n.tr("%1 character could not be typed with the %2 keyboard layout.",
                       "%1 characters could not be typed with the %2 keyboard layout.",
-                      skipped).arg(skipped).arg(Layout.find(backend.layout).name)
+                      skipped).arg(skipped).arg(KeyLayout.find(backend.layout).name)
             : ""
     }
 
@@ -38,7 +38,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             placeholderText: i18n.tr("Text to type on the computer (keyboard layout: %1)")
-                .arg(Layout.find(root.backend.layout).name)
+                .arg(KeyLayout.find(root.backend.layout).name)
         }
 
         RowLayout {
