@@ -53,7 +53,7 @@ cp "$(command -v busybox)" root/bin/busybox
 for applet in $(root/bin/busybox --list); do
     [ "$applet" = busybox ] || ln -s busybox "root/bin/$applet"
 done
-order=(udc-core libcomposite usb_f_hid u_serial usb_f_acm hid usbhid hid-generic cdc-acm)
+order=(udc-core libcomposite usb_f_hid u_serial usb_f_acm u_ether usb_f_ecm hid usbhid hid-generic cdc-acm)
 for module in "${order[@]}"; do
     path=$(find "$modules" -name "$module.ko.zst" | head -n 1)
     zstd -q -d "$path" -o "root/modules/$module.ko"

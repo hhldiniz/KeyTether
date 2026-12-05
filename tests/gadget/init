@@ -59,15 +59,26 @@ typed_keys() {
     od -An -v -w24 -tu2 /tmp/events | awk '$9 == 1 { printf "%s%s:%s", sep, $10, $11; sep = " " }'
 }
 
-echo "--- Existing gadget bound, as on Ubuntu Touch (MTP/ADB stand-in: ACM serial)"
-mkdir $G/g1 $G/g1/strings/0x409 $G/g1/configs/b.1 $G/g1/functions/acm.gs0
+# State and IPv4 address of the gadget's network interface, as "UP ADDRESS".
+gadget_network() {
+    ifname=$(cat $G/g1/functions/ecm.usb0/ifname)
+    echo "$(($(cat "/sys/class/net/$ifname/flags") & 1)) $(ip -4 -o addr show dev "$ifname" |
+        awk '{ for (i = 1; i < NF; i++) if ($i == "inet") print $(i + 1) }')"
+}
+
+echo "--- Existing gadget bound, as on Ubuntu Touch (MTP/ADB stand-in: ACM serial, USB network: ECM)"
+mkdir $G/g1 $G/g1/strings/0x409 $G/g1/configs/b.1 $G/g1/functions/acm.gs0 $G/g1/functions/ecm.usb0
 echo 0x18d1 > $G/g1/idVendor
 echo 0x4ee7 > $G/g1/idProduct
 echo g1 > $G/g1/strings/0x409/product
 ln -s $G/g1/functions/acm.gs0 $G/g1/configs/b.1/
+ln -s $G/g1/functions/ecm.usb0 $G/g1/configs/b.1/
 echo "$UDC" > $G/g1/UDC
 sleep 1
+ip link set dev "$(cat $G/g1/functions/ecm.usb0/ifname)" up
+ip addr add 10.15.19.82/24 dev "$(cat $G/g1/functions/ecm.usb0/ifname)"
 check "host sees the serial port before" test -e /dev/ttyACM0
+check "USB network up before" equals "$(gadget_network)" "1 10.15.19.82/24"
 
 check "up succeeds" env SUDO_USER=phablet keytether-gadget up
 sleep 1
@@ -77,23 +88,25 @@ check "serial function kept" test -L $G/g1/configs/b.1/acm.gs0
 check "no separate gadget" equals "$(ls $G)" g1
 check "/dev/hidg0 owned by the user" equals "$(stat -c '%U %a' /dev/hidg0)" "phablet 600"
 check "host sees the serial port after" test -e /dev/ttyACM0
+check "USB network kept after" equals "$(gadget_network)" "1 10.15.19.82/24"
 check "host receives the typed keys" equals "$(typed_keys)" "$EXPECTED_KEYS"
 check "status succeeds" keytether-gadget status
 check "up again succeeds" keytether-gadget up --user phablet
-check "up again adds no function" equals "$(ls $G/g1/functions | tr '\n' ' ')" "acm.gs0 hid.keytether "
+check "up again adds no function" equals "$(ls $G/g1/functions | tr '\n' ' ')" "acm.gs0 ecm.usb0 hid.keytether "
 
 check "down succeeds" keytether-gadget down
 sleep 1
 check "g1 is bound after down" equals "$(cat $G/g1/UDC)" "$UDC"
-check "keyboard removed from g1" equals "$(ls $G/g1/functions)" acm.gs0
+check "keyboard removed from g1" equals "$(ls $G/g1/functions | tr '\n' ' ')" "acm.gs0 ecm.usb0 "
 check "device node removed" test ! -e /dev/hidg0
 check "host sees the serial port after down" test -e /dev/ttyACM0
+check "USB network kept after down" equals "$(gadget_network)" "1 10.15.19.82/24"
 check "status fails when not set up" sh -c '! keytether-gadget status'
 
 echo "--- No gadget bound"
 echo "" > $G/g1/UDC
-rm $G/g1/configs/b.1/acm.gs0
-rmdir $G/g1/functions/acm.gs0 $G/g1/configs/b.1 $G/g1/strings/0x409 $G/g1
+rm $G/g1/configs/b.1/acm.gs0 $G/g1/configs/b.1/ecm.usb0
+rmdir $G/g1/functions/acm.gs0 $G/g1/functions/ecm.usb0 $G/g1/configs/b.1 $G/g1/strings/0x409 $G/g1
 check "up succeeds" keytether-gadget up --user phablet
 sleep 1
 check "own gadget created and bound" equals "$(ls $G) $(cat $G/keytether/UDC)" "keytether $UDC"

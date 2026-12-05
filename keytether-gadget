@@ -7,8 +7,8 @@
 # CONFIG_USB_CONFIGFS_F_HID.
 #
 # When a gadget is already bound to the USB controller (as on Ubuntu Touch,
-# for MTP and ADB), the keyboard is added to it, so those keep working.
-# Otherwise a separate "keytether" gadget is created.
+# for MTP, ADB or USB networking), the keyboard is added to it, so those keep
+# working. Otherwise a separate "keytether" gadget is created.
 #
 # The setup does not survive a reboot: run "up" again after rebooting.
 
@@ -18,6 +18,7 @@ CONFIGFS=${KEYTETHER_CONFIGFS:-/sys/kernel/config}
 UDC_CLASS=${KEYTETHER_UDC_CLASS:-/sys/class/udc}
 HIDG_CLASS=${KEYTETHER_HIDG_CLASS:-/sys/class/hidg}
 DEV_DIR=${KEYTETHER_DEV_DIR:-/dev}
+NET_CLASS=${KEYTETHER_NET_CLASS:-/sys/class/net}
 
 GADGETS=$CONFIGFS/usb_gadget
 OWN_GADGET=keytether
@@ -143,6 +144,52 @@ device_node() {
     done
 }
 
+# Rebinding a gadget can leave its network interfaces (RNDIS, ECM, NCM) down
+# and without addresses: some vendor kernels, Samsung's among them, recreate
+# the interface, and usb-moded only configures it when it sets the USB mode.
+# save_network records each such interface of the gadget $1 that is up, as a
+# line "IFNAME ADDRESS...", with its IPv4 addresses in CIDR form.
+# restore_network brings them back up with those addresses after binding.
+save_network() {
+    saved_network=
+    for ifname_file in "$1"/functions/*/ifname; do
+        [ -f "$ifname_file" ] || continue
+        ifname=$(cat "$ifname_file")
+        [ -f "$NET_CLASS/$ifname/flags" ] || continue
+        [ $(($(cat "$NET_CLASS/$ifname/flags") & 1)) -eq 1 ] || continue
+        addresses=$(ip -4 -o addr show dev "$ifname" 2>/dev/null |
+            awk '{ for (i = 1; i < NF; i++) if ($i == "inet") print $(i + 1) }' |
+            tr '\n' ' ')
+        saved_network="$saved_network$ifname $addresses
+"
+    done
+}
+
+restore_network() {
+    [ -n "$saved_network" ] || return 0
+    printf '%s' "$saved_network" | while read -r ifname addresses; do
+        # The interface may take a moment to come back after binding.
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            [ -d "$NET_CLASS/$ifname" ] && break
+            sleep 0.5
+        done
+        if ! ip link set dev "$ifname" up; then
+            echo "Warning: could not bring the network interface $ifname back up." >&2
+            continue
+        fi
+        for address in $addresses; do
+            ip addr replace "$address" dev "$ifname" ||
+                echo "Warning: could not restore the address $address of $ifname." >&2
+        done
+    done
+    # usb-moded's DHCP server (Ubuntu Touch, Sailfish OS) still listens on
+    # the interface that was there before, so the computer would get no
+    # address. try-restart leaves it alone when it is not running.
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl try-restart usb-moded-udhcpd.service 2>/dev/null || true
+    fi
+}
+
 grant_access() {
     gadget=$1
     user=$2
@@ -229,13 +276,16 @@ cmd_up() {
     printf "$REPORT_DESC" > "$function_dir/report_desc"
 
     # Functions can only be added while the gadget is unbound. Do not let a
-    # closing terminal or adb session leave the controller unbound.
+    # closing terminal or adb session leave the controller unbound, or the
+    # USB network down.
+    save_network "$gadget"
     trap '' HUP INT TERM
     if [ -n "$(cat "$gadget/UDC")" ]; then
         write "$gadget/UDC" ""
     fi
     ln -s "$function_dir" "$config/$FUNCTION"
     write "$gadget/UDC" "$udc"
+    restore_network
     trap - HUP INT TERM
 
     echo "Added the USB keyboard to $gadget, bound to $udc."
@@ -253,6 +303,7 @@ cmd_down() {
     fi
     udc=$(cat "$gadget/UDC")
 
+    save_network "$gadget"
     trap '' HUP INT TERM
     if [ -n "$udc" ]; then
         write "$gadget/UDC" ""
@@ -267,6 +318,7 @@ cmd_down() {
         remove_own_gadget
     elif [ -n "$udc" ]; then
         write "$gadget/UDC" "$udc"
+        restore_network
     fi
     trap - HUP INT TERM
 
