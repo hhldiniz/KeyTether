@@ -86,3 +86,33 @@ jobs:
           echo "CARGO_TARGET_${TARGET_ENV}_RUNNER=${{ matrix.qemu }} -L /usr/${{ matrix.gcc }}" >> "$GITHUB_ENV"
       - run: cargo build --all-targets --locked --target "$TARGET"
       - run: cargo test --all-features --locked --target "$TARGET"
+
+  click:
+    name: Click package (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, armhf, amd64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that manifest and Cargo versions match
+        run: |
+          cargo_version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          manifest_version=$(jq -r '.version' manifest.json)
+          if [ "$cargo_version" != "$manifest_version" ]; then
+            echo "::error file=manifest.json::manifest.json version ($manifest_version) does not match Cargo.toml version ($cargo_version)"
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install Clickable
+        run: pip install "clickable-ut==8.*"
+      - name: Build click package
+        run: clickable build --arch ${{ matrix.arch }} --output dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keytether-${{ matrix.arch }}
+          path: dist/*.click
+          if-no-files-found: error

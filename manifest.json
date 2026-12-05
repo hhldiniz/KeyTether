@@ -1,0 +1,15 @@
+{
+    "name": "keytether.hhldiniz",
+    "description": "Use your phone as a wired keyboard",
+    "architecture": "$ENV{CLICK_ARCH}",
+    "title": "KeyTether",
+    "hooks": {
+        "keytether": {
+            "apparmor": "keytether.apparmor",
+            "desktop": "keytether.desktop"
+        }
+    },
+    "version": "0.1.0",
+    "maintainer": "hhldiniz <hhldiniz@users.noreply.github.com>",
+    "framework": "$ENV{CLICK_FRAMEWORK}"
+}

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=KeyTether
+Comment=Use your phone as a wired keyboard
+Exec=keytether %U
+Icon=assets/logo.svg
+Terminal=false
+Type=Application
+X-Lomiri-Touch=true
