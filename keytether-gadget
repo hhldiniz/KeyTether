@@ -1,0 +1,302 @@
+#!/bin/sh
+# keytether-gadget: set up the USB keyboard gadget used by KeyTether.
+#
+# Adds a USB HID keyboard function to the device's USB gadget, so a computer
+# connected over USB sees the phone as a keyboard, and gives the user access
+# to its device node (/dev/hidg0). Needs root and a kernel with
+# CONFIG_USB_CONFIGFS_F_HID.
+#
+# When a gadget is already bound to the USB controller (as on Ubuntu Touch,
+# for MTP and ADB), the keyboard is added to it, so those keep working.
+# Otherwise a separate "keytether" gadget is created.
+#
+# The setup does not survive a reboot: run "up" again after rebooting.
+
+set -eu
+
+CONFIGFS=${KEYTETHER_CONFIGFS:-/sys/kernel/config}
+UDC_CLASS=${KEYTETHER_UDC_CLASS:-/sys/class/udc}
+HIDG_CLASS=${KEYTETHER_HIDG_CLASS:-/sys/class/hidg}
+DEV_DIR=${KEYTETHER_DEV_DIR:-/dev}
+
+GADGETS=$CONFIGFS/usb_gadget
+OWN_GADGET=keytether
+FUNCTION=hid.keytether
+
+# USB HID boot keyboard report descriptor: 8 modifier bits, a reserved byte,
+# 5 LED bits and 6 key slots (63 bytes).
+REPORT_DESC='\005\001\011\006\241\001\005\007\031\340\051\347\025\000\045\001\165\001\225\010\201\002\225\001\165\010\201\003\225\005\165\001\005\010\031\001\051\005\221\002\225\001\165\003\221\003\225\006\165\010\025\000\045\145\005\007\031\000\051\145\201\000\300'
+
+usage() {
+    cat <<EOF
+Usage: $0 COMMAND [OPTIONS]
+
+Commands:
+  up [--user USER]  add the USB keyboard and give USER access to it
+                    (default: the user running sudo, or phablet)
+  down              remove the USB keyboard
+  status            show whether the USB keyboard is set up
+EOF
+}
+
+die() {
+    echo "keytether-gadget: $*" >&2
+    exit 1
+}
+
+need_root() {
+    [ "$(id -u)" -eq 0 ] || die "must be run as root, for example with sudo"
+}
+
+write() {
+    printf '%s\n' "$2" > "$1"
+}
+
+ensure_configfs() {
+    if [ ! -d "$GADGETS" ]; then
+        modprobe libcomposite 2>/dev/null || true
+        if [ -d "$CONFIGFS" ] && ! grep -q " $CONFIGFS configfs " /proc/mounts 2>/dev/null; then
+            mount -t configfs none "$CONFIGFS" 2>/dev/null || true
+        fi
+    fi
+    [ -d "$GADGETS" ] ||
+        die "USB gadget configfs is not available at $GADGETS (the kernel needs CONFIG_USB_CONFIGFS)"
+}
+
+# First USB device controller, or the one named by $UDC.
+find_udc() {
+    if [ -n "${UDC:-}" ]; then
+        echo "$UDC"
+        return
+    fi
+    for udc in "$UDC_CLASS"/*; do
+        if [ -e "$udc" ]; then
+            basename "$udc"
+            return
+        fi
+    done
+}
+
+# Directory of the gadget bound to the controller $1, if any.
+bound_gadget() {
+    for gadget in "$GADGETS"/*; do
+        if [ -f "$gadget/UDC" ] && [ "$(cat "$gadget/UDC")" = "$1" ]; then
+            echo "$gadget"
+            return
+        fi
+    done
+}
+
+# Directory of the gadget holding the keyboard function, if any.
+keyboard_gadget() {
+    for gadget in "$GADGETS"/*; do
+        if [ -d "$gadget/functions/$FUNCTION" ]; then
+            echo "$gadget"
+            return
+        fi
+    done
+}
+
+# First configuration directory of the gadget $1, if any.
+first_config() {
+    for config in "$1"/configs/*; do
+        if [ -d "$config" ]; then
+            echo "$config"
+            return
+        fi
+    done
+}
+
+create_own_gadget() {
+    gadget=$GADGETS/$OWN_GADGET
+    mkdir "$gadget"
+    # Linux Foundation, Multifunction Composite Gadget
+    write "$gadget/idVendor" 0x1d6b
+    write "$gadget/idProduct" 0x0104
+    write "$gadget/bcdDevice" 0x0100
+    write "$gadget/bcdUSB" 0x0200
+    mkdir "$gadget/strings/0x409"
+    write "$gadget/strings/0x409/manufacturer" "KeyTether"
+    write "$gadget/strings/0x409/product" "KeyTether Keyboard"
+    write "$gadget/strings/0x409/serialnumber" "keytether"
+    mkdir "$gadget/configs/c.1"
+    mkdir "$gadget/configs/c.1/strings/0x409"
+    write "$gadget/configs/c.1/strings/0x409/configuration" "Keyboard"
+    write "$gadget/configs/c.1/MaxPower" 100
+}
+
+remove_own_gadget() {
+    gadget=$GADGETS/$OWN_GADGET
+    [ -d "$gadget" ] || return 0
+    rmdir "$gadget/configs/c.1/strings/0x409" "$gadget/configs/c.1" \
+        "$gadget/strings/0x409" "$gadget"
+}
+
+# Path of the keyboard's device node, found through its major:minor numbers.
+device_node() {
+    numbers=$(cat "$1/functions/$FUNCTION/dev" 2>/dev/null) || return 0
+    for hidg in "$HIDG_CLASS"/*; do
+        if [ -f "$hidg/dev" ] && [ "$(cat "$hidg/dev")" = "$numbers" ]; then
+            echo "$DEV_DIR/$(basename "$hidg")"
+            return
+        fi
+    done
+}
+
+grant_access() {
+    gadget=$1
+    user=$2
+    node=
+    # udev may take a moment to create the node after binding.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        node=$(device_node "$gadget")
+        [ -n "$node" ] && [ -c "$node" ] && break
+        sleep 0.5
+    done
+    if [ -z "$node" ] || [ ! -c "$node" ]; then
+        die "the keyboard device node did not appear in $DEV_DIR"
+    fi
+
+    if [ -n "$user" ]; then
+        chown "$user" "$node"
+        chmod 0600 "$node"
+        echo "USB keyboard ready at $node, for user $user."
+    else
+        echo "USB keyboard ready at $node. No user was given access: only root can use it." >&2
+    fi
+    if [ "$node" != "$DEV_DIR/hidg0" ]; then
+        echo "Warning: KeyTether expects $DEV_DIR/hidg0, but the keyboard is $node." >&2
+    fi
+}
+
+default_user() {
+    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+        echo "$SUDO_USER"
+    elif id phablet >/dev/null 2>&1; then
+        echo phablet
+    fi
+}
+
+cmd_up() {
+    user=$(default_user)
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --user)
+                [ $# -ge 2 ] || die "--user needs a value"
+                user=$2
+                shift 2
+                ;;
+            *) die "unknown option: $1" ;;
+        esac
+    done
+    if [ -n "$user" ]; then
+        id "$user" >/dev/null 2>&1 || die "unknown user: $user"
+    fi
+
+    need_root
+    ensure_configfs
+
+    gadget=$(keyboard_gadget)
+    if [ -n "$gadget" ]; then
+        echo "The USB keyboard is already set up in $gadget."
+        grant_access "$gadget" "$user"
+        return
+    fi
+
+    udc=$(find_udc)
+    [ -n "$udc" ] || die "no USB device controller found in $UDC_CLASS"
+
+    gadget=$(bound_gadget "$udc")
+    created=no
+    if [ -z "$gadget" ]; then
+        create_own_gadget
+        gadget=$GADGETS/$OWN_GADGET
+        created=yes
+    fi
+    config=$(first_config "$gadget")
+    [ -n "$config" ] || die "the gadget $gadget has no configuration"
+
+    modprobe usb_f_hid 2>/dev/null || true
+    if ! mkdir "$gadget/functions/$FUNCTION" 2>/dev/null; then
+        [ $created = yes ] && remove_own_gadget
+        die "cannot create the USB keyboard function (the kernel needs CONFIG_USB_CONFIGFS_F_HID)"
+    fi
+    function_dir=$gadget/functions/$FUNCTION
+    write "$function_dir/protocol" 1
+    write "$function_dir/subclass" 1
+    write "$function_dir/report_length" 8
+    # shellcheck disable=SC2059 # the descriptor is a printf escape sequence
+    printf "$REPORT_DESC" > "$function_dir/report_desc"
+
+    # Functions can only be added while the gadget is unbound. Do not let a
+    # closing terminal or adb session leave the controller unbound.
+    trap '' HUP INT TERM
+    if [ -n "$(cat "$gadget/UDC")" ]; then
+        write "$gadget/UDC" ""
+    fi
+    ln -s "$function_dir" "$config/$FUNCTION"
+    write "$gadget/UDC" "$udc"
+    trap - HUP INT TERM
+
+    echo "Added the USB keyboard to $gadget, bound to $udc."
+    grant_access "$gadget" "$user"
+}
+
+cmd_down() {
+    need_root
+    [ -d "$GADGETS" ] || die "USB gadget configfs is not available at $GADGETS"
+
+    gadget=$(keyboard_gadget)
+    if [ -z "$gadget" ]; then
+        echo "The USB keyboard is not set up."
+        return
+    fi
+    udc=$(cat "$gadget/UDC")
+
+    trap '' HUP INT TERM
+    if [ -n "$udc" ]; then
+        write "$gadget/UDC" ""
+    fi
+    for link in "$gadget"/configs/*/"$FUNCTION"; do
+        if [ -L "$link" ]; then
+            rm "$link"
+        fi
+    done
+    rmdir "$gadget/functions/$FUNCTION"
+    if [ "$gadget" = "$GADGETS/$OWN_GADGET" ]; then
+        remove_own_gadget
+    elif [ -n "$udc" ]; then
+        write "$gadget/UDC" "$udc"
+    fi
+    trap - HUP INT TERM
+
+    echo "Removed the USB keyboard from $gadget."
+}
+
+cmd_status() {
+    gadget=
+    if [ -d "$GADGETS" ]; then
+        gadget=$(keyboard_gadget)
+    fi
+    if [ -z "$gadget" ]; then
+        echo "The USB keyboard is not set up."
+        return 1
+    fi
+    udc=$(cat "$gadget/UDC")
+    node=$(device_node "$gadget")
+    echo "Gadget: $gadget"
+    echo "Controller: ${udc:-(not bound)}"
+    echo "Device: ${node:-(not found)}"
+    if [ -n "$node" ] && [ -e "$node" ]; then
+        # shellcheck disable=SC2012 # only the owner and mode are shown
+        echo "Access: $(ls -l "$node" | awk '{print $1, $3}')"
+    fi
+}
+
+case ${1:-} in
+    up) shift; cmd_up "$@" ;;
+    down) shift; cmd_down "$@" ;;
+    status) shift; cmd_status "$@" ;;
+    -h | --help | help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac
