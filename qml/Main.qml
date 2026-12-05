@@ -76,6 +76,7 @@ Window {
                 connected: backend.connected
                 devicePath: backend.devicePath
                 errorText: backend.lastError
+                setupCommand: backend.setupCommand
             }
 
             KeyboardView {
