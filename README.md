@@ -27,8 +27,12 @@ sudo /opt/click.ubuntu.com/keytether.hhldiniz/current/keytether-gadget up
 
 - `up` adds the keyboard and gives the user running `sudo` access to `/dev/hidg0`
   (`--user USER` to choose another one). When a gadget is already bound to the USB controller,
-  as on Ubuntu Touch for MTP and ADB, the keyboard is added to it, so those keep working.
-  Otherwise a separate `keytether` gadget is created.
+  as on Ubuntu Touch for MTP, ADB and USB networking, the keyboard is added to it, so those keep
+  working. Otherwise a separate `keytether` gadget is created.
+- Adding or removing the keyboard briefly disconnects the phone from USB. A USB network interface
+  (RNDIS, ECM or NCM) that was up is brought back up with its IPv4 addresses afterwards, since some
+  kernels recreate it, and usb-moded's DHCP server is restarted, so the computer gets an address
+  again. An SSH session over USB networking may stall for a few seconds.
 - `down` removes the keyboard and restores the previous setup.
 - `status` shows whether the keyboard is set up and who can use it.
 
