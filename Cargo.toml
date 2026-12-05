@@ -3,4 +3,9 @@ name = "keytether"
 version = "0.1.0"
 edition = "2024"
 
+[workspace]
+members = ["crates/core"]
+
 [dependencies]
+keytether-core = { path = "crates/core" }
+qmetaobject = "0.2.10"
