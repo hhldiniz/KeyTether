@@ -1,7 +1,13 @@
 //! The keyboard as seen from QML.
 
+use std::path::{Path, PathBuf};
+
 use keytether_core::{HidDevice, Keyboard, modifier_bit};
 use qmetaobject::prelude::*;
+
+/// Script that sets up the USB keyboard gadget, shipped at the root of the
+/// click package (`APP_DIR`).
+const SETUP_SCRIPT: &str = "keytether-gadget";
 
 /// Exposes a [`Keyboard`] writing to the HID gadget device to QML.
 ///
@@ -17,6 +23,8 @@ pub struct KeyboardBackend {
     connectedChanged: qt_signal!(),
 
     devicePath: qt_property!(QString; READ device_path CONST),
+
+    setupCommand: qt_property!(QString; READ setup_command CONST),
 
     latchedModifiers: qt_property!(i32; READ latched_modifiers NOTIFY latchedModifiersChanged),
     latchedModifiersChanged: qt_signal!(),
@@ -43,6 +51,14 @@ impl KeyboardBackend {
     fn device_path(&self) -> QString {
         let path = self.keyboard.sink().path().to_string_lossy();
         QString::from(path.as_ref())
+    }
+
+    /// Command that sets up the USB keyboard, run as root from a terminal.
+    fn setup_command(&self) -> QString {
+        let script = std::env::var_os("APP_DIR")
+            .map(|dir| Path::new(&dir).join(SETUP_SCRIPT))
+            .unwrap_or_else(|| PathBuf::from(SETUP_SCRIPT));
+        format!("sudo {} up", script.display()).into()
     }
 
     fn latched_modifiers(&self) -> i32 {

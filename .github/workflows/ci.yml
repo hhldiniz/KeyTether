@@ -120,9 +120,42 @@ jobs:
       - name: Install Clickable
         run: pip install "clickable-ut==8.*"
       - name: Build click package
-        run: clickable build --arch ${{ matrix.arch }} --output dist
+        run: clickable build --arch ${{ matrix.arch }} --output dist 2>&1 | tee build.log
+      - name: Check click review
+        run: |
+          # clickable.yaml ignores review errors because keytether.apparmor
+          # needs write access to /dev/hidg0. Fail on any other finding.
+          unexpected=$(sed 's/\x1b\[[0-9;]*m//g' build.log | grep '^ - ' |
+            grep -vx ' - security:redflag_fields:keytether.apparmor' || true)
+          if [ -n "$unexpected" ]; then
+            echo "::error::Unexpected click review findings:"
+            echo "$unexpected"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: keytether-${{ matrix.arch }}
           path: dist/*.click
           if-no-files-found: error
+
+  gadget:
+    name: Gadget (QEMU)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell scripts
+        run: shellcheck keytether-gadget tests/gadget/run.sh tests/gadget/init
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - name: Install QEMU and kernel headers
+        run: |
+          sudo apt-get update
+          kernel=$(apt-cache depends linux-image-generic |
+            grep -o 'linux-image-[0-9][^ ]*-generic' | head -n 1 | sed 's/^linux-image-//')
+          sudo apt-get install -y qemu-system-x86 busybox-static cpio zstd "linux-headers-$kernel"
+      - name: Build type_text example
+        run: cargo build -p keytether-core --example type_text --release --locked --target x86_64-unknown-linux-musl
+      - name: Run gadget test
+        run: tests/gadget/run.sh target/x86_64-unknown-linux-musl/release/examples/type_text

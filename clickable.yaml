@@ -6,4 +6,8 @@ install_root_data:
 - manifest.json
 - keytether.apparmor
 - keytether.desktop
+- keytether-gadget
 - assets
+# keytether.apparmor asks to write to /dev/hidg0 (write_path), which the click
+# review flags for manual review. CI checks that this is the only error.
+ignore_review_errors: true

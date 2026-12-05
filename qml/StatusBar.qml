@@ -2,22 +2,24 @@ import QtQuick 2.12
 import Lomiri.Components 1.3
 
 // Shows whether the USB keyboard device is available, and the last error.
+// While it is not, explains how to set it up.
 Rectangle {
     id: root
 
     property bool connected: false
     property string devicePath
     property string errorText
+    property string setupCommand
 
     readonly property bool failed: connected && errorText.length > 0
 
-    height: label.implicitHeight + units.gu(2)
+    height: layout.height + units.gu(2)
     color: !connected ? theme.palette.normal.base
         : failed ? theme.palette.normal.negative
         : theme.palette.normal.positive
 
-    Label {
-        id: label
+    Column {
+        id: layout
 
         anchors {
             left: parent.left
@@ -25,13 +27,62 @@ Rectangle {
             verticalCenter: parent.verticalCenter
             margins: units.gu(2)
         }
-        wrapMode: Text.Wrap
-        color: !root.connected ? theme.palette.normal.baseText
-            : root.failed ? theme.palette.normal.negativeText
-            : theme.palette.normal.positiveText
-        text: !root.connected
-            ? i18n.tr("Not connected: USB keyboard device not available (%1)").arg(root.devicePath)
-            : root.failed ? root.errorText
-            : i18n.tr("Connected (%1)").arg(root.devicePath)
+        spacing: units.gu(1)
+
+        Label {
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: !root.connected ? theme.palette.normal.baseText
+                : root.failed ? theme.palette.normal.negativeText
+                : theme.palette.normal.positiveText
+            text: !root.connected
+                ? i18n.tr("Not connected: USB keyboard device not available (%1)").arg(root.devicePath)
+                : root.failed ? root.errorText
+                : i18n.tr("Connected (%1)").arg(root.devicePath)
+        }
+
+        Label {
+            width: parent.width
+            visible: !root.connected
+            wrapMode: Text.Wrap
+            textSize: Label.Small
+            color: theme.palette.normal.baseText
+            text: i18n.tr("To set it up, run this command in the Terminal app. Run it again after restarting the phone.")
+        }
+
+        Item {
+            width: parent.width
+            height: Math.max(command.height, copyButton.height)
+            visible: !root.connected
+
+            TextEdit {
+                id: command
+
+                anchors {
+                    left: parent.left
+                    right: copyButton.left
+                    rightMargin: units.gu(1)
+                    verticalCenter: parent.verticalCenter
+                }
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.WrapAnywhere
+                font.family: "Ubuntu Mono"
+                font.pixelSize: units.gu(1.75)
+                color: theme.palette.normal.baseText
+                text: root.setupCommand
+            }
+
+            Button {
+                id: copyButton
+
+                anchors {
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                }
+                text: i18n.tr("Copy")
+                onClicked: Clipboard.push(root.setupCommand)
+            }
+        }
     }
 }
