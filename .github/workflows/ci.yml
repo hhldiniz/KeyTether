@@ -47,3 +47,42 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --all-targets --locked
       - run: cargo test --all-features --locked
+
+  arm:
+    name: ARM (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # arm64 devices
+          - target: aarch64-unknown-linux-gnu
+            gcc: aarch64-linux-gnu
+            arch: arm64
+            qemu: qemu-aarch64
+          # armhf devices
+          - target: armv7-unknown-linux-gnueabihf
+            gcc: arm-linux-gnueabihf
+            arch: armhf
+            qemu: qemu-arm
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Install cross toolchain and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-${{ matrix.gcc }} libc6-dev-${{ matrix.arch }}-cross qemu-user
+      - name: Configure Cargo linker and runner
+        run: |
+          TARGET_ENV=$(echo "$TARGET" | tr '[:lower:]-' '[:upper:]_')
+          echo "CARGO_TARGET_${TARGET_ENV}_LINKER=${{ matrix.gcc }}-gcc" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_${TARGET_ENV}_RUNNER=${{ matrix.qemu }} -L /usr/${{ matrix.gcc }}" >> "$GITHUB_ENV"
+      - run: cargo build --all-targets --locked --target "$TARGET"
+      - run: cargo test --all-features --locked --target "$TARGET"
