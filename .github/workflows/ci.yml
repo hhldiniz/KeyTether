@@ -36,7 +36,11 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets --all-features --locked
+      - name: Install Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qtbase5-dev qtdeclarative5-dev
+      - run: cargo clippy --workspace --all-targets --all-features --locked
 
   test:
     name: Test
@@ -45,11 +49,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --all-targets --locked
-      - run: cargo test --all-features --locked
+      - name: Install Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qtbase5-dev qtdeclarative5-dev
+      - run: cargo build --workspace --all-targets --locked
+      - run: cargo test --workspace --all-features --locked
 
+  # The app needs Qt for the target architecture, which the click package
+  # jobs provide. Here the Qt-free core crate is built and tested on ARM.
   arm:
-    name: ARM (${{ matrix.target }})
+    name: ARM core (${{ matrix.target }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -84,8 +94,8 @@ jobs:
           TARGET_ENV=$(echo "$TARGET" | tr '[:lower:]-' '[:upper:]_')
           echo "CARGO_TARGET_${TARGET_ENV}_LINKER=${{ matrix.gcc }}-gcc" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_${TARGET_ENV}_RUNNER=${{ matrix.qemu }} -L /usr/${{ matrix.gcc }}" >> "$GITHUB_ENV"
-      - run: cargo build --all-targets --locked --target "$TARGET"
-      - run: cargo test --all-features --locked --target "$TARGET"
+      - run: cargo build -p keytether-core --all-targets --locked --target "$TARGET"
+      - run: cargo test -p keytether-core --all-features --locked --target "$TARGET"
 
   click:
     name: Click package (${{ matrix.arch }})
@@ -98,7 +108,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check that manifest and Cargo versions match
         run: |
-          cargo_version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          cargo_version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "keytether") | .version')
           manifest_version=$(jq -r '.version' manifest.json)
           if [ "$cargo_version" != "$manifest_version" ]; then
             echo "::error file=manifest.json::manifest.json version ($manifest_version) does not match Cargo.toml version ($cargo_version)"
