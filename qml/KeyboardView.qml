@@ -3,15 +3,16 @@ import Lomiri.Components 1.3
 
 import "layout.js" as Layout
 
-// Full on-screen keyboard. Modifiers are latched: tap Ctrl, then C, to send
-// Ctrl+C. Fn switches to the function and navigation keys.
+// Full on-screen keyboard, labelled for the computer's keyboard layout.
+// Modifiers are latched: tap Ctrl, then C, to send Ctrl+C. Fn switches to
+// the function and navigation keys.
 Item {
     id: root
 
     property var backend
     property bool fnLayer: false
 
-    readonly property var rows: Layout.rows(fnLayer)
+    readonly property var rows: Layout.rows(fnLayer, backend.layout)
     readonly property real keyUnit: width / 15
     readonly property real rowHeight: Math.min(height / rows.length, units.gu(9))
     readonly property int shiftBits: backend.modifierBit("ShiftLeft") | backend.modifierBit("ShiftRight")

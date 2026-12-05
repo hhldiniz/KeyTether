@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use keytether_core::{HidDevice, Keyboard, modifier_bit};
+use keytether_core::{HidDevice, Keyboard, Layout, modifier_bit};
 use qmetaobject::prelude::*;
 
 /// Script that sets up the USB keyboard gadget, shipped at the root of the
@@ -13,7 +13,8 @@ const SETUP_SCRIPT: &str = "keytether-gadget";
 ///
 /// QML calls `press` and `release` with `KeyboardEvent.code` key names
 /// (`KeyA`, `ShiftLeft`, `Enter`...). `connected` tells whether the device
-/// is open; `refresh` tries to open it.
+/// is open; `refresh` tries to open it. `layout` is the id of the computer's
+/// keyboard layout (`us`, `br`), used to type text.
 #[derive(QObject, Default)]
 #[allow(non_snake_case)]
 pub struct KeyboardBackend {
@@ -31,6 +32,12 @@ pub struct KeyboardBackend {
 
     lastError: qt_property!(QString; NOTIFY lastErrorChanged),
     lastErrorChanged: qt_signal!(),
+
+    // The keyboard holds the layout: the property reads and writes it there,
+    // so this field itself is never read.
+    #[allow(dead_code)]
+    layout: qt_property!(QString; READ layout_id WRITE set_layout_id NOTIFY layoutChanged),
+    layoutChanged: qt_signal!(),
 
     press: qt_method!(fn(&mut self, code: QString)),
     release: qt_method!(fn(&mut self, code: QString)),
@@ -63,6 +70,21 @@ impl KeyboardBackend {
 
     fn latched_modifiers(&self) -> i32 {
         self.keyboard.latched_modifiers().into()
+    }
+
+    fn layout_id(&self) -> QString {
+        self.keyboard.layout().id().into()
+    }
+
+    /// Switches to the layout with this id. Unknown ids are ignored.
+    fn set_layout_id(&mut self, id: QString) {
+        let Some(layout) = Layout::from_id(&id.to_string()) else {
+            return;
+        };
+        if layout != self.keyboard.layout() {
+            self.keyboard.set_layout(layout);
+            self.layoutChanged();
+        }
     }
 
     fn press(&mut self, code: QString) {
