@@ -196,7 +196,10 @@ const BR_ABNT2_KEYS: &[(u8, [Symbol; 4])] = &[
     (0x30, [C('['), C('{'), C('ª'), X]),
     (0x31, [C(']'), C('}'), C('º'), C('º')]),
     (0x33, [C('ç'), C('Ç'), X, X]),
-    (0x34, [D(Accent::Tilde), D(Accent::Circumflex), C('~'), C('^')]),
+    (
+        0x34,
+        [D(Accent::Tilde), D(Accent::Circumflex), C('~'), C('^')],
+    ),
     (0x64, [C('\\'), C('|'), X, X]),
     (0x36, [C(','), C('<'), X, X]),
     (0x37, [C('.'), C('>'), X, X]),
@@ -210,9 +213,12 @@ mod tests {
 
     /// The strokes for `c`, as (modifiers, usage) pairs.
     fn strokes(layout: Layout, c: char) -> Option<Vec<(u8, u8)>> {
-        layout
-            .strokes(c)
-            .map(|strokes| strokes.iter().map(|s| (s.modifiers, s.key.usage())).collect())
+        layout.strokes(c).map(|strokes| {
+            strokes
+                .iter()
+                .map(|s| (s.modifiers, s.key.usage()))
+                .collect()
+        })
     }
 
     fn us(c: char) -> Option<Vec<(u8, u8)>> {

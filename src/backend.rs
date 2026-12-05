@@ -33,6 +33,9 @@ pub struct KeyboardBackend {
     lastError: qt_property!(QString; NOTIFY lastErrorChanged),
     lastErrorChanged: qt_signal!(),
 
+    // The keyboard holds the layout: the property reads and writes it there,
+    // so this field itself is never read.
+    #[allow(dead_code)]
     layout: qt_property!(QString; READ layout_id WRITE set_layout_id NOTIFY layoutChanged),
     layoutChanged: qt_signal!(),
 
