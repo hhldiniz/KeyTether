@@ -1,0 +1,8 @@
+[package]
+name = "keytether-core"
+version = "0.1.0"
+edition = "2024"
+description = "USB HID keyboard reports and device output for KeyTether"
+publish = false
+
+[dependencies]
