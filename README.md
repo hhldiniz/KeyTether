@@ -81,6 +81,7 @@ cargo run -p keytether-core --example mouse -- scroll -3 0    # 3 detents down
 - `keytether-gadget`: the script that sets up the USB keyboard and mouse gadget.
 - `tests/gadget`: end-to-end test of `keytether-gadget` and `keytether-core` in a QEMU virtual
   machine, where a dummy USB controller connects the gadget to a USB host on the same machine.
+- `tests/qml`: tests of the user interface with simulated touches.
 
 ## Requirements
 
@@ -149,4 +150,17 @@ cargo build -p keytether-core --example type_text --example mouse --release \
     --target x86_64-unknown-linux-musl
 examples=target/x86_64-unknown-linux-musl/release/examples
 tests/gadget/run.sh "$examples/type_text" "$examples/mouse"
+```
+
+## Testing the user interface
+
+`tests/qml` tests the trackpad with Qt Quick Test, using several simulated fingers: taps,
+two-finger taps, pointer movement, two-finger scrolling in both directions, and holding a mouse
+button while moving. A stand-in backend records what the app would send to the computer. The
+tests need Qt 5 with QtTest and Lomiri UI Toolkit, as in Clickable's Ubuntu Touch image, and run
+on a virtual X display. CI runs them on every pull request.
+
+```sh
+clickable run --arch amd64 tests/qml/run.sh
+clickable run --arch amd64 tests/qml/run.sh MouseView::test_twoFingerTapClicksRight  # one test
 ```

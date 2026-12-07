@@ -139,13 +139,22 @@ jobs:
           path: dist/*.click
           if-no-files-found: error
 
+  qml:
+    name: QML tests
+    runs-on: ubuntu-latest
+    # Clickable's Ubuntu Touch image has Qt 5, QtTest, Lomiri UI Toolkit and Xvfb.
+    container: clickable/amd64-20.04-amd64
+    steps:
+      - uses: actions/checkout@v4
+      - run: tests/qml/run.sh
+
   gadget:
     name: Gadget (QEMU)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Check shell scripts
-        run: shellcheck keytether-gadget tests/gadget/run.sh tests/gadget/init
+        run: shellcheck keytether-gadget tests/gadget/run.sh tests/gadget/init tests/qml/run.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-musl
