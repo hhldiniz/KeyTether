@@ -65,6 +65,7 @@ Item {
 
             MultiPointTouchArea {
                 id: pad
+                objectName: "trackpad"
 
                 // Fingers on the pad, and the most there were during the
                 // current gesture.
@@ -161,6 +162,7 @@ Item {
                 model: buttons.model
 
                 KeyButton {
+                    objectName: modelData.button + "Button"
                     width: buttons.width / buttons.model.length
                     height: buttons.height
                     code: modelData.button
@@ -205,6 +207,7 @@ Item {
             }
 
             Switch {
+                objectName: "naturalScrollingSwitch"
                 checked: settings.naturalScrolling
                 onCheckedChanged: settings.naturalScrolling = checked
             }
