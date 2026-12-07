@@ -1,9 +1,9 @@
 #!/bin/sh
 # shellcheck disable=SC2012 # gadget and controller names are plain words
-# PID 1 of the gadget test VM (see run.sh). Sets up the USB keyboard with
-# keytether-gadget on a dummy USB controller, types on it with the
-# keytether-core type_text example, and checks what the same machine
-# receives as a USB host.
+# PID 1 of the gadget test VM (see run.sh). Sets up the USB keyboard and
+# mouse with keytether-gadget on a dummy USB controller, types and moves the
+# pointer with the keytether-core type_text and mouse examples, and checks
+# what the same machine receives as a USB host.
 
 export PATH=/bin:/usr/bin
 mount -t proc proc /proc
@@ -20,6 +20,11 @@ G=/sys/kernel/config/usb_gadget
 UDC=$(ls /sys/class/udc | head -n 1)
 # Keys typed for "Hi!" (Linux key code:value): Shift+H, I, Shift+1.
 EXPECTED_KEYS="42:1 35:1 42:0 35:0 23:1 23:0 42:1 2:1 42:0 2:0"
+# Mouse events for moving by (10, -5), a left click and scrolling 2 detents
+# down and 1 right (Linux code:value): REL_X, REL_Y, BTN_LEFT, REL_WHEEL,
+# REL_HWHEEL.
+MOUSE_COMMAND='mouse move 10 -5 && mouse click left && mouse scroll -2 1'
+EXPECTED_MOUSE="0:10 1:-5 272:1 272:0 8:-2 6:1"
 failures=0
 
 check() {
@@ -41,13 +46,21 @@ as_user() {
     su phablet -s /bin/sh -c "$1"
 }
 
-# Key events received by the host while the user runs the command $1, by
-# default typing "Hi!".
-typed_keys() {
-    command=${1:-'type_text "Hi!"'}
+# Events received by the host from its USB keyboard or mouse ($1) while the
+# user runs the command $2, as "code:value": key events (type 1), and for the
+# mouse relative axis events (type 2) too, without the high-resolution wheel
+# ones.
+host_events() {
     device=
     for event in /sys/class/input/event*; do
-        if [ "$(cat "$event/device/id/bustype")" = 0003 ]; then
+        [ "$(cat "$event/device/id/bustype")" = 0003 ] || continue
+        # Only the mouse has relative axes.
+        if [ "$(cat "$event/device/capabilities/rel")" = 0 ]; then
+            kind=keyboard
+        else
+            kind=mouse
+        fi
+        if [ "$kind" = "$1" ]; then
             device=/dev/input/${event##*/}
         fi
     done
@@ -55,10 +68,25 @@ typed_keys() {
     dd if="$device" of=/tmp/events bs=24 count=100 2>/dev/null &
     reader=$!
     sleep 0.5
-    as_user "$command" >&2
+    as_user "$2" >&2
     sleep 1
     kill $reader 2>/dev/null
-    od -An -v -w24 -tu2 /tmp/events | awk '$9 == 1 { printf "%s%s:%s", sep, $10, $11; sep = " " }'
+    od -An -v -w24 -td2 /tmp/events | awk -v kind="$1" '
+        $9 == 1 || (kind == "mouse" && $9 == 2 && $10 != 11 && $10 != 12) {
+            printf "%s%s:%s", sep, $10, $11; sep = " "
+        }'
+}
+
+# Key events received by the host while the user runs the command $1, by
+# default typing "Hi!".
+typed_keys() {
+    command=${1:-'type_text "Hi!"'}
+    host_events keyboard "$command"
+}
+
+# Mouse events received by the host while the user runs $MOUSE_COMMAND.
+mouse_events() {
+    host_events mouse "$MOUSE_COMMAND"
 }
 
 # State and IPv4 address of the gadget's network interface, as "UP ADDRESS".
@@ -86,9 +114,11 @@ check "up succeeds" env SUDO_USER=phablet keytether-gadget up
 sleep 1
 check "g1 is bound again" equals "$(cat $G/g1/UDC)" "$UDC"
 check "keyboard added to g1" test -L $G/g1/configs/b.1/hid.keytether
+check "mouse added to g1" test -L $G/g1/configs/b.1/hid.keytether-mouse
 check "serial function kept" test -L $G/g1/configs/b.1/acm.gs0
 check "no separate gadget" equals "$(ls $G)" g1
 check "/dev/hidg0 owned by the user" equals "$(stat -c '%U %a' /dev/hidg0)" "phablet 600"
+check "/dev/hidg1 owned by the user" equals "$(stat -c '%U %a' /dev/hidg1)" "phablet 600"
 check "host sees the serial port after" test -e /dev/ttyACM0
 check "USB network kept after" equals "$(gadget_network)" "1 10.15.19.82/24"
 check "host receives the typed keys" equals "$(typed_keys)" "$EXPECTED_KEYS"
@@ -96,15 +126,37 @@ check "host receives the typed keys" equals "$(typed_keys)" "$EXPECTED_KEYS"
 # range), "é" the dead acute key then E, "~" AltGr with the tilde key.
 check "host receives ABNT2 keys" equals "$(typed_keys 'KEYTETHER_LAYOUT=br type_text "/é~"')" \
     "89:1 89:0 26:1 26:0 18:1 18:0 100:1 40:1 100:0 40:0"
+check "host receives the mouse events" equals "$(mouse_events)" "$EXPECTED_MOUSE"
 check "status succeeds" keytether-gadget status
 check "up again succeeds" keytether-gadget up --user phablet
-check "up again adds no function" equals "$(ls $G/g1/functions | tr '\n' ' ')" "acm.gs0 ecm.usb0 hid.keytether "
+check "up again adds no function" equals "$(ls $G/g1/functions | tr '\n' ' ')" \
+    "acm.gs0 ecm.usb0 hid.keytether hid.keytether-mouse "
+
+echo "--- Keyboard set up by KeyTether 0.2, without the mouse"
+echo "" > $G/g1/UDC
+rm $G/g1/configs/b.1/hid.keytether-mouse
+rmdir $G/g1/functions/hid.keytether-mouse
+echo "$UDC" > $G/g1/UDC
+sleep 1
+ip link set dev "$(cat $G/g1/functions/ecm.usb0/ifname)" up
+ip addr replace 10.15.19.82/24 dev "$(cat $G/g1/functions/ecm.usb0/ifname)"
+check "status fails without the mouse" sh -c '! keytether-gadget status'
+check "up succeeds" keytether-gadget up --user phablet
+sleep 1
+check "mouse added to g1" test -L $G/g1/configs/b.1/hid.keytether-mouse
+check "keyboard kept" equals "$(ls $G/g1/functions | tr '\n' ' ')" \
+    "acm.gs0 ecm.usb0 hid.keytether hid.keytether-mouse "
+check "g1 is bound again" equals "$(cat $G/g1/UDC)" "$UDC"
+check "/dev/hidg1 owned by the user" equals "$(stat -c '%U %a' /dev/hidg1)" "phablet 600"
+check "USB network kept" equals "$(gadget_network)" "1 10.15.19.82/24"
+check "host receives the typed keys" equals "$(typed_keys)" "$EXPECTED_KEYS"
+check "host receives the mouse events" equals "$(mouse_events)" "$EXPECTED_MOUSE"
 
 check "down succeeds" keytether-gadget down
 sleep 1
 check "g1 is bound after down" equals "$(cat $G/g1/UDC)" "$UDC"
-check "keyboard removed from g1" equals "$(ls $G/g1/functions | tr '\n' ' ')" "acm.gs0 ecm.usb0 "
-check "device node removed" test ! -e /dev/hidg0
+check "keyboard and mouse removed from g1" equals "$(ls $G/g1/functions | tr '\n' ' ')" "acm.gs0 ecm.usb0 "
+check "device nodes removed" sh -c '! test -e /dev/hidg0 && ! test -e /dev/hidg1'
 check "host sees the serial port after down" test -e /dev/ttyACM0
 check "USB network kept after down" equals "$(gadget_network)" "1 10.15.19.82/24"
 check "status fails when not set up" sh -c '! keytether-gadget status'
@@ -117,7 +169,9 @@ check "up succeeds" keytether-gadget up --user phablet
 sleep 1
 check "own gadget created and bound" equals "$(ls $G) $(cat $G/keytether/UDC)" "keytether $UDC"
 check "/dev/hidg0 owned by the user" equals "$(stat -c '%U %a' /dev/hidg0)" "phablet 600"
+check "/dev/hidg1 owned by the user" equals "$(stat -c '%U %a' /dev/hidg1)" "phablet 600"
 check "host receives the typed keys" equals "$(typed_keys)" "$EXPECTED_KEYS"
+check "host receives the mouse events" equals "$(mouse_events)" "$EXPECTED_MOUSE"
 check "down succeeds" keytether-gadget down
 check "own gadget removed" equals "$(ls $G)" ""
 

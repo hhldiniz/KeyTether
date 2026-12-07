@@ -1,6 +1,6 @@
 # KeyTether
 
-An app that turns an Ubuntu Touch device into a wired keyboard.
+An app that turns an Ubuntu Touch device into a wired keyboard and mouse.
 
 ## Features
 
@@ -14,32 +14,39 @@ An app that turns an Ubuntu Touch device into a wired keyboard.
   computer's layout with the keyboard button in the header. The keys are labelled for it, and
   text is typed with it: on ABNT2, accented letters such as `é` and `ã` are typed with the dead
   keys, and `ç` with its own key. The first layout is guessed from the phone's language.
+- **Mouse**: a trackpad. Move the pointer with one finger, tap to click, tap with two fingers to
+  right-click and drag with two fingers to scroll, vertically and horizontally. The Left, Middle
+  and Right buttons below it are held while touched: hold Left with one finger and move with
+  another to drag. The pointer speed and the scrolling direction (natural, as on the phone, or
+  reversed) can be changed there.
 
-The app writes USB HID boot keyboard reports to a HID gadget device, `/dev/hidg0` by default.
-Set `KEYTETHER_HID_DEVICE` to use another path. The status bar shows whether the device is
-available; the app retries every two seconds while it is not.
+The app writes USB HID boot keyboard reports to a HID gadget device, `/dev/hidg0` by default, and
+mouse reports to another one, `/dev/hidg1` by default. Set `KEYTETHER_HID_DEVICE` and
+`KEYTETHER_MOUSE_DEVICE` to use other paths. The status bar shows whether the device of the
+current tab is available; the app retries every two seconds while one is not.
 
-## Setting up the USB keyboard
+## Setting up the USB keyboard and mouse
 
-The phone only shows up as a keyboard once a USB HID function is added to its USB gadget, which
-needs root. The click package ships a script for it, `keytether-gadget`. While the keyboard is not
-set up, the app shows the exact command to run, with a button to copy it. Run it in the Terminal
-app (sudo asks for the phone's passcode):
+The phone only shows up as a keyboard and a mouse once two USB HID functions are added to its USB
+gadget, which needs root. The click package ships a script for it, `keytether-gadget`. While they
+are not set up, the app shows the exact command to run, with a button to copy it. Run it in the
+Terminal app (sudo asks for the phone's passcode):
 
 ```sh
 sudo /opt/click.ubuntu.com/keytether.hhldiniz/current/keytether-gadget up
 ```
 
-- `up` adds the keyboard and gives the user running `sudo` access to `/dev/hidg0`
-  (`--user USER` to choose another one). When a gadget is already bound to the USB controller,
-  as on Ubuntu Touch for MTP, ADB and USB networking, the keyboard is added to it, so those keep
-  working. Otherwise a separate `keytether` gadget is created.
-- Adding or removing the keyboard briefly disconnects the phone from USB. A USB network interface
+- `up` adds the keyboard and the mouse and gives the user running `sudo` access to `/dev/hidg0`
+  and `/dev/hidg1` (`--user USER` to choose another one). When a gadget is already bound to the
+  USB controller, as on Ubuntu Touch for MTP, ADB and USB networking, they are added to it, so
+  those keep working. Otherwise a separate `keytether` gadget is created. When only the keyboard
+  is set up, as by KeyTether 0.2, `up` adds the mouse.
+- Adding or removing them briefly disconnects the phone from USB. A USB network interface
   (RNDIS, ECM or NCM) that was up is brought back up with its IPv4 addresses afterwards, since some
   kernels recreate it, and usb-moded's DHCP server is restarted, so the computer gets an address
   again. An SSH session over USB networking may stall for a few seconds.
-- `down` removes the keyboard and restores the previous setup.
-- `status` shows whether the keyboard is set up and who can use it.
+- `down` removes the keyboard and the mouse and restores the previous setup.
+- `status` shows whether the keyboard and the mouse are set up and who can use them.
 
 The setup does not survive a reboot: run `up` again after restarting the phone. Changing the USB
 mode (for example, turning developer mode on or off) can also remove it. A keyboard set up by
@@ -49,26 +56,29 @@ Requirements on the phone:
 
 - The kernel must support USB gadget configfs with the HID function
   (`CONFIG_USB_CONFIGFS_F_HID`). Not every device kernel has it; `up` says so when it is missing.
-- The app's AppArmor policy (`keytether.apparmor`) asks for write access to `/dev/hidg0` only.
-  The click review flags this field for manual review on the OpenStore.
-- The keyboard is expected at `/dev/hidg0`. `up` warns when another HID gadget already took
-  that name.
+- The app's AppArmor policy (`keytether.apparmor`) asks for write access to `/dev/hidg0` and
+  `/dev/hidg1` only. The click review flags this field for manual review on the OpenStore.
+- The keyboard is expected at `/dev/hidg0` and the mouse at `/dev/hidg1`. `up` warns when other
+  HID gadgets already took those names.
 
-To test the keyboard without the app, for example over SSH, type text with the `type_text`
-example of `keytether-core`:
+To test the keyboard and the mouse without the app, for example over SSH, use the `type_text` and
+`mouse` examples of `keytether-core`:
 
 ```sh
 cargo run -p keytether-core --example type_text -- "Hello, world!"
 KEYTETHER_LAYOUT=br cargo run -p keytether-core --example type_text -- "Olá, ação!"
+cargo run -p keytether-core --example mouse -- move 100 -50   # right and up
+cargo run -p keytether-core --example mouse -- click left
+cargo run -p keytether-core --example mouse -- scroll -3 0    # 3 detents down
 ```
 
 ## Project layout
 
-- `crates/core`: the `keytether-core` library. Key names, HID reports, text-to-keystroke
-  mapping and device output. Pure Rust, without Qt.
-- `src`: the app. Exposes the keyboard to QML through [`qmetaobject`](https://crates.io/crates/qmetaobject).
+- `crates/core`: the `keytether-core` library. Key names, keyboard and mouse HID reports,
+  text-to-keystroke mapping and device output. Pure Rust, without Qt.
+- `src`: the app. Exposes the keyboard and the mouse to QML through [`qmetaobject`](https://crates.io/crates/qmetaobject).
 - `qml`: the user interface, built with Lomiri UI Toolkit (`Lomiri.Components`).
-- `keytether-gadget`: the script that sets up the USB keyboard gadget.
+- `keytether-gadget`: the script that sets up the USB keyboard and mouse gadget.
 - `tests/gadget`: end-to-end test of `keytether-gadget` and `keytether-core` in a QEMU virtual
   machine, where a dummy USB controller connects the gadget to a USB host on the same machine.
 
@@ -89,12 +99,14 @@ cargo fmt --all              # format the code
 cargo clippy --workspace     # lint the code
 ```
 
-To try the app on a desktop without a HID gadget, point it at a regular file and inspect the
-reports it writes (8 bytes each):
+To try the app on a desktop without a HID gadget, point it at regular files and inspect the
+reports it writes (8 bytes each for the keyboard, 5 for the mouse):
 
 ```sh
-touch /tmp/hidg && KEYTETHER_HID_DEVICE=/tmp/hidg cargo run
+touch /tmp/hidg /tmp/hidg-mouse
+KEYTETHER_HID_DEVICE=/tmp/hidg KEYTETHER_MOUSE_DEVICE=/tmp/hidg-mouse cargo run
 od -An -tx1 -w8 -v /tmp/hidg
+od -An -tx1 -w5 -v /tmp/hidg-mouse
 ```
 
 ## Packaging for Ubuntu Touch
@@ -126,12 +138,15 @@ as workflow artifacts.
 ## Testing the gadget setup
 
 `tests/gadget/run.sh` boots the Ubuntu kernel in QEMU with a `dummy_hcd` USB controller, sets up
-the keyboard with `keytether-gadget`, types with `type_text` as a regular user and checks the keys
-the machine receives as a USB host. CI runs it on every pull request.
+the keyboard and the mouse with `keytether-gadget`, types with `type_text` and moves, clicks and
+scrolls with `mouse` as a regular user, and checks the events the machine receives as a USB host.
+CI runs it on every pull request.
 
 ```sh
 sudo apt install qemu-system-x86 busybox-static cpio zstd linux-headers-generic
 rustup target add x86_64-unknown-linux-musl
-cargo build -p keytether-core --example type_text --release --target x86_64-unknown-linux-musl
-tests/gadget/run.sh target/x86_64-unknown-linux-musl/release/examples/type_text
+cargo build -p keytether-core --example type_text --example mouse --release \
+    --target x86_64-unknown-linux-musl
+examples=target/x86_64-unknown-linux-musl/release/examples
+tests/gadget/run.sh "$examples/type_text" "$examples/mouse"
 ```

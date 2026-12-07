@@ -2,13 +2,14 @@
 # End-to-end test of keytether-gadget and keytether-core in a QEMU virtual
 # machine running the Ubuntu kernel. The dummy_hcd USB controller connects
 # the gadget to a USB host on the same machine, so the test can check the
-# keys the host receives.
+# keys and mouse events the host receives.
 #
-# Usage: tests/gadget/run.sh TYPE_TEXT
+# Usage: tests/gadget/run.sh TYPE_TEXT MOUSE
 #
-#   TYPE_TEXT  the keytether-core type_text example, statically linked:
-#              cargo build -p keytether-core --example type_text --release \
-#                  --target x86_64-unknown-linux-musl
+#   TYPE_TEXT, MOUSE  the keytether-core type_text and mouse examples,
+#                     statically linked:
+#                     cargo build -p keytether-core --examples --release \
+#                         --target x86_64-unknown-linux-musl
 #
 # Needs: qemu-system-x86, busybox-static, cpio, zstd, curl, a C compiler, and
 # the linux-headers package of the kernel under test (KERNEL_VERSION, by
@@ -16,8 +17,9 @@
 
 set -euo pipefail
 
-[ $# -eq 1 ] || { sed -n '8,14p' "$0" >&2; exit 2; }
+[ $# -eq 2 ] || { sed -n '7,12p' "$0" >&2; exit 2; }
 type_text=$(realpath "$1")
+mouse=$(realpath "$2")
 here=$(dirname "$(realpath "$0")")
 repo=$(realpath "$here/../..")
 
@@ -63,7 +65,7 @@ printf '%s\n' "${order[@]}" dummy_hcd > root/modules/order
 printf 'root:x:0:0::/:/bin/sh\nphablet:x:32011:32011::/tmp:/bin/sh\n' > root/etc/passwd
 printf 'root:x:0:\nphablet:x:32011:\n' > root/etc/group
 cp "$here/init" root/init
-cp "$repo/keytether-gadget" "$type_text" root/usr/bin/
+cp "$repo/keytether-gadget" "$type_text" "$mouse" root/usr/bin/
 (cd root && find . | cpio -o -H newc --quiet | gzip > ../initrd.gz)
 
 accel=tcg

@@ -1,6 +1,6 @@
 {
     "name": "keytether.hhldiniz",
-    "description": "Use your phone as a wired keyboard",
+    "description": "Use your phone as a wired keyboard and mouse",
     "architecture": "$ENV{CLICK_ARCH}",
     "title": "KeyTether",
     "hooks": {
@@ -9,7 +9,7 @@
             "desktop": "keytether.desktop"
         }
     },
-    "version": "0.2.0",
+    "version": "0.3.0",
     "maintainer": "hhldiniz <hhldiniz@users.noreply.github.com>",
     "framework": "$ENV{CLICK_FRAMEWORK}"
 }

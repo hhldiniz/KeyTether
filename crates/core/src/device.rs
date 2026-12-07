@@ -2,30 +2,36 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::report::KeyboardReport;
+use crate::report::{HidReport, KeyboardReport};
 
-/// Device the reports are written to unless overridden.
+/// Keyboard device the reports are written to unless overridden.
 pub const DEFAULT_DEVICE_PATH: &str = "/dev/hidg0";
 
 /// Environment variable that overrides [`DEFAULT_DEVICE_PATH`].
 pub const DEVICE_PATH_ENV: &str = "KEYTETHER_HID_DEVICE";
 
-/// Destination of keyboard reports.
-pub trait ReportSink {
+/// Mouse device the reports are written to unless overridden.
+pub const DEFAULT_MOUSE_DEVICE_PATH: &str = "/dev/hidg1";
+
+/// Environment variable that overrides [`DEFAULT_MOUSE_DEVICE_PATH`].
+pub const MOUSE_DEVICE_PATH_ENV: &str = "KEYTETHER_MOUSE_DEVICE";
+
+/// Destination of HID reports, keyboard reports by default.
+pub trait ReportSink<R = KeyboardReport> {
     /// Sends one report to the host.
-    fn send(&mut self, report: &KeyboardReport) -> io::Result<()>;
+    fn send(&mut self, report: &R) -> io::Result<()>;
 }
 
 /// Collects reports in memory, which is useful in tests.
-impl ReportSink for Vec<KeyboardReport> {
-    fn send(&mut self, report: &KeyboardReport) -> io::Result<()> {
+impl<R: Copy> ReportSink<R> for Vec<R> {
+    fn send(&mut self, report: &R) -> io::Result<()> {
         self.push(*report);
         Ok(())
     }
 }
 
-/// A HID gadget device node, such as `/dev/hidg0`, created by the USB gadget
-/// (configfs) keyboard function.
+/// A HID gadget device node, such as `/dev/hidg0`, created by a USB gadget
+/// (configfs) HID function: the keyboard or the mouse.
 #[derive(Debug)]
 pub struct HidDevice {
     path: PathBuf,
@@ -42,12 +48,22 @@ impl HidDevice {
         }
     }
 
-    /// The device named by the `KEYTETHER_HID_DEVICE` environment variable,
-    /// or `/dev/hidg0`.
+    /// The keyboard device named by the `KEYTETHER_HID_DEVICE` environment
+    /// variable, or `/dev/hidg0`.
     pub fn from_env() -> Self {
-        let path = std::env::var_os(DEVICE_PATH_ENV)
+        HidDevice::from_env_or(DEVICE_PATH_ENV, DEFAULT_DEVICE_PATH)
+    }
+
+    /// The mouse device named by the `KEYTETHER_MOUSE_DEVICE` environment
+    /// variable, or `/dev/hidg1`.
+    pub fn mouse_from_env() -> Self {
+        HidDevice::from_env_or(MOUSE_DEVICE_PATH_ENV, DEFAULT_MOUSE_DEVICE_PATH)
+    }
+
+    fn from_env_or(var: &str, default: &str) -> Self {
+        let path = std::env::var_os(var)
             .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_DEVICE_PATH));
+            .unwrap_or_else(|| PathBuf::from(default));
         HidDevice::new(path)
     }
 
@@ -82,11 +98,11 @@ impl Default for HidDevice {
     }
 }
 
-impl ReportSink for HidDevice {
-    fn send(&mut self, report: &KeyboardReport) -> io::Result<()> {
+impl<R: HidReport> ReportSink<R> for HidDevice {
+    fn send(&mut self, report: &R) -> io::Result<()> {
         self.connect()?;
         let file = self.file.as_mut().expect("device is open after connect");
-        let result = file.write_all(&report.to_bytes());
+        let result = file.write_all(report.to_bytes().as_ref());
         if result.is_err() {
             // The gadget was probably unbound: reopen it on the next report.
             self.disconnect();
@@ -98,6 +114,7 @@ impl ReportSink for HidDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mouse::MouseReport;
 
     fn temp_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("keytether-{}-{name}", std::process::id()))
@@ -122,6 +139,27 @@ mod tests {
         let written = std::fs::read(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(written, [2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn writes_mouse_reports_as_bytes() {
+        let path = temp_path("writes-mouse");
+        File::create(&path).unwrap();
+
+        let mut device = HidDevice::new(&path);
+        let report = MouseReport {
+            buttons: 0x01,
+            x: -1,
+            y: 2,
+            wheel: 0,
+            pan: 0,
+        };
+        device.send(&report).unwrap();
+        drop(device);
+
+        let written = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(written, [1, 0xFF, 2, 0, 0]);
     }
 
     #[test]

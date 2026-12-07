@@ -1,11 +1,13 @@
 import QtQuick 2.12
 import Lomiri.Components 1.3
 
-// Shows whether the USB keyboard device is available, and the last error.
-// While it is not, explains how to set it up.
+// Shows whether the USB keyboard or mouse device is available, and the last
+// error. While it is not, explains how to set it up.
 Rectangle {
     id: root
 
+    // Whether the device is the mouse rather than the keyboard.
+    property bool mouseSection: false
     property bool connected: false
     property string devicePath
     property string errorText
@@ -36,7 +38,9 @@ Rectangle {
                 : root.failed ? theme.palette.normal.negativeText
                 : theme.palette.normal.positiveText
             text: !root.connected
-                ? i18n.tr("Not connected: USB keyboard device not available (%1)").arg(root.devicePath)
+                ? (root.mouseSection
+                   ? i18n.tr("Not connected: USB mouse device not available (%1)")
+                   : i18n.tr("Not connected: USB keyboard device not available (%1)")).arg(root.devicePath)
                 : root.failed ? root.errorText
                 : i18n.tr("Connected (%1)").arg(root.devicePath)
         }
