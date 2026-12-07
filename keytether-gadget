@@ -1,14 +1,15 @@
 #!/bin/sh
-# keytether-gadget: set up the USB keyboard gadget used by KeyTether.
+# keytether-gadget: set up the USB keyboard and mouse gadget used by
+# KeyTether.
 #
-# Adds a USB HID keyboard function to the device's USB gadget, so a computer
-# connected over USB sees the phone as a keyboard, and gives the user access
-# to its device node (/dev/hidg0). Needs root and a kernel with
-# CONFIG_USB_CONFIGFS_F_HID.
+# Adds USB HID keyboard and mouse functions to the device's USB gadget, so a
+# computer connected over USB sees the phone as a keyboard and a mouse, and
+# gives the user access to their device nodes (/dev/hidg0 and /dev/hidg1).
+# Needs root and a kernel with CONFIG_USB_CONFIGFS_F_HID.
 #
 # When a gadget is already bound to the USB controller (as on Ubuntu Touch,
-# for MTP, ADB or USB networking), the keyboard is added to it, so those keep
-# working. Otherwise a separate "keytether" gadget is created.
+# for MTP, ADB or USB networking), the functions are added to it, so those
+# keep working. Otherwise a separate "keytether" gadget is created.
 #
 # The setup does not survive a reboot: run "up" again after rebooting.
 
@@ -22,23 +23,30 @@ NET_CLASS=${KEYTETHER_NET_CLASS:-/sys/class/net}
 
 GADGETS=$CONFIGFS/usb_gadget
 OWN_GADGET=keytether
-FUNCTION=hid.keytether
+KEYBOARD=hid.keytether
+MOUSE=hid.keytether-mouse
+FUNCTIONS="$KEYBOARD $MOUSE"
 
 # USB HID boot keyboard report descriptor: 8 modifier bits, a reserved byte,
 # 5 LED bits and 6 key slots holding usages 0-255, so that keys past 0x65,
 # such as the ABNT2 "/ ?" key (International1, 0x87), reach the computer
 # (64 bytes).
-REPORT_DESC='\005\001\011\006\241\001\005\007\031\340\051\347\025\000\045\001\165\001\225\010\201\002\225\001\165\010\201\003\225\005\165\001\005\010\031\001\051\005\221\002\225\001\165\003\221\003\225\006\165\010\025\000\046\377\000\005\007\031\000\051\377\201\000\300'
+KEYBOARD_DESC='\005\001\011\006\241\001\005\007\031\340\051\347\025\000\045\001\165\001\225\010\201\002\225\001\165\010\201\003\225\005\165\001\005\010\031\001\051\005\221\002\225\001\165\003\221\003\225\006\165\010\025\000\046\377\000\005\007\031\000\051\377\201\000\300'
+
+# USB HID mouse report descriptor: 5 buttons and 3 padding bits, then X, Y,
+# wheel and horizontal wheel (AC Pan), relative, -127 to 127 (67 bytes). The
+# first 3 bytes match the boot mouse report.
+MOUSE_DESC='\005\001\011\002\241\001\011\001\241\000\005\011\031\001\051\005\025\000\045\001\225\005\165\001\201\002\225\001\165\003\201\003\005\001\011\060\011\061\011\070\025\201\045\177\165\010\225\003\201\006\005\014\012\070\002\025\201\045\177\165\010\225\001\201\006\300\300'
 
 usage() {
     cat <<EOF
 Usage: $0 COMMAND [OPTIONS]
 
 Commands:
-  up [--user USER]  add the USB keyboard and give USER access to it
-                    (default: the user running sudo, or phablet)
-  down              remove the USB keyboard
-  status            show whether the USB keyboard is set up
+  up [--user USER]  add the USB keyboard and mouse and give USER access to
+                    them (default: the user running sudo, or phablet)
+  down              remove the USB keyboard and mouse
+  status            show whether the USB keyboard and mouse are set up
 EOF
 }
 
@@ -90,14 +98,63 @@ bound_gadget() {
     done
 }
 
-# Directory of the gadget holding the keyboard function, if any.
-keyboard_gadget() {
+# Directory of the gadget holding the keyboard or the mouse function, if
+# any.
+keytether_gadget() {
     for gadget in "$GADGETS"/*; do
-        if [ -d "$gadget/functions/$FUNCTION" ]; then
-            echo "$gadget"
-            return
+        for function in $FUNCTIONS; do
+            if [ -d "$gadget/functions/$function" ]; then
+                echo "$gadget"
+                return
+            fi
+        done
+    done
+}
+
+# Functions missing from the gadget $1.
+missing_functions() {
+    for function in $FUNCTIONS; do
+        if [ ! -d "$1/functions/$function" ]; then
+            echo "$function"
         fi
     done
+}
+
+# Name of the function $1 for messages, and the device node KeyTether
+# expects for it.
+function_name() {
+    case $1 in
+        "$KEYBOARD") echo keyboard ;;
+        "$MOUSE") echo mouse ;;
+    esac
+}
+
+expected_node() {
+    case $1 in
+        "$KEYBOARD") echo "$DEV_DIR/hidg0" ;;
+        "$MOUSE") echo "$DEV_DIR/hidg1" ;;
+    esac
+}
+
+# Creates the function $2 in the gadget $1.
+create_function() {
+    function_dir=$1/functions/$2
+    mkdir "$function_dir" 2>/dev/null || return 1
+    write "$function_dir/subclass" 1
+    case $2 in
+        "$KEYBOARD")
+            write "$function_dir/protocol" 1
+            write "$function_dir/report_length" 8
+            desc=$KEYBOARD_DESC
+            ;;
+        "$MOUSE")
+            write "$function_dir/protocol" 2
+            write "$function_dir/report_length" 5
+            desc=$MOUSE_DESC
+            ;;
+    esac
+    # shellcheck disable=SC2059 # the descriptor is a printf escape sequence
+    printf "$desc" > "$function_dir/report_desc"
 }
 
 # First configuration directory of the gadget $1, if any.
@@ -135,9 +192,10 @@ remove_own_gadget() {
         "$gadget/strings/0x409" "$gadget"
 }
 
-# Path of the keyboard's device node, found through its major:minor numbers.
+# Path of the device node of the function $2 of the gadget $1, found through
+# its major:minor numbers.
 device_node() {
-    numbers=$(cat "$1/functions/$FUNCTION/dev" 2>/dev/null) || return 0
+    numbers=$(cat "$1/functions/$2/dev" 2>/dev/null) || return 0
     for hidg in "$HIDG_CLASS"/*; do
         if [ -f "$hidg/dev" ] && [ "$(cat "$hidg/dev")" = "$numbers" ]; then
             echo "$DEV_DIR/$(basename "$hidg")"
@@ -192,29 +250,39 @@ restore_network() {
     fi
 }
 
+# Gives the user $2 access to the device nodes of the functions of the
+# gadget $1.
 grant_access() {
+    for function in $FUNCTIONS; do
+        grant_function_access "$1" "$function" "$2"
+    done
+}
+
+grant_function_access() {
     gadget=$1
-    user=$2
+    name=$(function_name "$2")
+    user=$3
     node=
     # udev may take a moment to create the node after binding.
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-        node=$(device_node "$gadget")
+        node=$(device_node "$gadget" "$2")
         [ -n "$node" ] && [ -c "$node" ] && break
         sleep 0.5
     done
     if [ -z "$node" ] || [ ! -c "$node" ]; then
-        die "the keyboard device node did not appear in $DEV_DIR"
+        die "the $name device node did not appear in $DEV_DIR"
     fi
 
     if [ -n "$user" ]; then
         chown "$user" "$node"
         chmod 0600 "$node"
-        echo "USB keyboard ready at $node, for user $user."
+        echo "USB $name ready at $node, for user $user."
     else
-        echo "USB keyboard ready at $node. No user was given access: only root can use it." >&2
+        echo "USB $name ready at $node. No user was given access: only root can use it." >&2
     fi
-    if [ "$node" != "$DEV_DIR/hidg0" ]; then
-        echo "Warning: KeyTether expects $DEV_DIR/hidg0, but the keyboard is $node." >&2
+    expected=$(expected_node "$2")
+    if [ "$node" != "$expected" ]; then
+        echo "Warning: KeyTether expects the $name at $expected, but it is $node." >&2
     fi
 }
 
@@ -245,37 +313,45 @@ cmd_up() {
     need_root
     ensure_configfs
 
-    gadget=$(keyboard_gadget)
-    if [ -n "$gadget" ]; then
-        echo "The USB keyboard is already set up in $gadget."
-        grant_access "$gadget" "$user"
-        return
-    fi
-
-    udc=$(find_udc)
-    [ -n "$udc" ] || die "no USB device controller found in $UDC_CLASS"
-
-    gadget=$(bound_gadget "$udc")
+    # A gadget set up by an older KeyTether may hold the keyboard only: the
+    # mouse is then added to it.
+    gadget=$(keytether_gadget)
     created=no
-    if [ -z "$gadget" ]; then
-        create_own_gadget
-        gadget=$GADGETS/$OWN_GADGET
-        created=yes
+    if [ -n "$gadget" ]; then
+        missing=$(missing_functions "$gadget")
+        if [ -z "$missing" ]; then
+            echo "The USB keyboard and mouse are already set up in $gadget."
+            grant_access "$gadget" "$user"
+            return
+        fi
+        udc=$(cat "$gadget/UDC")
+        [ -n "$udc" ] || udc=$(find_udc)
+    else
+        udc=$(find_udc)
+        gadget=$(bound_gadget "$udc")
+        if [ -z "$gadget" ]; then
+            create_own_gadget
+            gadget=$GADGETS/$OWN_GADGET
+            created=yes
+        fi
+        missing=$FUNCTIONS
     fi
+    [ -n "$udc" ] || die "no USB device controller found in $UDC_CLASS"
     config=$(first_config "$gadget")
     [ -n "$config" ] || die "the gadget $gadget has no configuration"
 
     modprobe usb_f_hid 2>/dev/null || true
-    if ! mkdir "$gadget/functions/$FUNCTION" 2>/dev/null; then
-        [ $created = yes ] && remove_own_gadget
-        die "cannot create the USB keyboard function (the kernel needs CONFIG_USB_CONFIGFS_F_HID)"
-    fi
-    function_dir=$gadget/functions/$FUNCTION
-    write "$function_dir/protocol" 1
-    write "$function_dir/subclass" 1
-    write "$function_dir/report_length" 8
-    # shellcheck disable=SC2059 # the descriptor is a printf escape sequence
-    printf "$REPORT_DESC" > "$function_dir/report_desc"
+    added=
+    for function in $missing; do
+        if ! create_function "$gadget" "$function"; then
+            for done_function in $added; do
+                rmdir "$gadget/functions/$done_function"
+            done
+            [ $created = yes ] && remove_own_gadget
+            die "cannot create the USB $(function_name "$function") function (the kernel needs CONFIG_USB_CONFIGFS_F_HID)"
+        fi
+        added="$added $function"
+    done
 
     # Functions can only be added while the gadget is unbound. Do not let a
     # closing terminal or adb session leave the controller unbound, or the
@@ -285,12 +361,16 @@ cmd_up() {
     if [ -n "$(cat "$gadget/UDC")" ]; then
         write "$gadget/UDC" ""
     fi
-    ln -s "$function_dir" "$config/$FUNCTION"
+    for function in $added; do
+        ln -s "$gadget/functions/$function" "$config/$function"
+    done
     write "$gadget/UDC" "$udc"
     restore_network
     trap - HUP INT TERM
 
-    echo "Added the USB keyboard to $gadget, bound to $udc."
+    for function in $added; do
+        echo "Added the USB $(function_name "$function") to $gadget, bound to $udc."
+    done
     grant_access "$gadget" "$user"
 }
 
@@ -298,9 +378,9 @@ cmd_down() {
     need_root
     [ -d "$GADGETS" ] || die "USB gadget configfs is not available at $GADGETS"
 
-    gadget=$(keyboard_gadget)
+    gadget=$(keytether_gadget)
     if [ -z "$gadget" ]; then
-        echo "The USB keyboard is not set up."
+        echo "The USB keyboard and mouse are not set up."
         return
     fi
     udc=$(cat "$gadget/UDC")
@@ -310,12 +390,16 @@ cmd_down() {
     if [ -n "$udc" ]; then
         write "$gadget/UDC" ""
     fi
-    for link in "$gadget"/configs/*/"$FUNCTION"; do
-        if [ -L "$link" ]; then
-            rm "$link"
+    for function in $FUNCTIONS; do
+        for link in "$gadget"/configs/*/"$function"; do
+            if [ -L "$link" ]; then
+                rm "$link"
+            fi
+        done
+        if [ -d "$gadget/functions/$function" ]; then
+            rmdir "$gadget/functions/$function"
         fi
     done
-    rmdir "$gadget/functions/$FUNCTION"
     if [ "$gadget" = "$GADGETS/$OWN_GADGET" ]; then
         remove_own_gadget
     elif [ -n "$udc" ]; then
@@ -324,27 +408,41 @@ cmd_down() {
     fi
     trap - HUP INT TERM
 
-    echo "Removed the USB keyboard from $gadget."
+    echo "Removed the USB keyboard and mouse from $gadget."
 }
 
 cmd_status() {
     gadget=
     if [ -d "$GADGETS" ]; then
-        gadget=$(keyboard_gadget)
+        gadget=$(keytether_gadget)
     fi
     if [ -z "$gadget" ]; then
-        echo "The USB keyboard is not set up."
+        echo "The USB keyboard and mouse are not set up."
         return 1
     fi
     udc=$(cat "$gadget/UDC")
-    node=$(device_node "$gadget")
     echo "Gadget: $gadget"
     echo "Controller: ${udc:-(not bound)}"
-    echo "Device: ${node:-(not found)}"
-    if [ -n "$node" ] && [ -e "$node" ]; then
-        # shellcheck disable=SC2012 # only the owner and mode are shown
-        echo "Access: $(ls -l "$node" | awk '{print $1, $3}')"
-    fi
+    complete=yes
+    for function in $FUNCTIONS; do
+        case $function in
+            "$KEYBOARD") label=Keyboard ;;
+            *) label=Mouse ;;
+        esac
+        if [ ! -d "$gadget/functions/$function" ]; then
+            echo "$label: not set up (run up to add it)"
+            complete=no
+            continue
+        fi
+        node=$(device_node "$gadget" "$function")
+        access=
+        if [ -n "$node" ] && [ -e "$node" ]; then
+            # shellcheck disable=SC2012 # only the owner and mode are shown
+            access=", access: $(ls -l "$node" | awk '{print $1, $3}')"
+        fi
+        echo "$label: ${node:-(device not found)}$access"
+    done
+    [ $complete = yes ]
 }
 
 case ${1:-} in

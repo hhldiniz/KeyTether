@@ -6,6 +6,15 @@ const MAX_KEYS: usize = 6;
 /// Usage ID reported in every key slot when more keys are held than fit.
 const ERROR_ROLL_OVER: u8 = 0x01;
 
+/// A HID input report, as written to a HID gadget device.
+pub trait HidReport {
+    /// The bytes of the report.
+    type Bytes: AsRef<[u8]>;
+
+    /// The report as sent over the wire.
+    fn to_bytes(&self) -> Self::Bytes;
+}
+
 /// An 8-byte USB HID boot keyboard input report.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeyboardReport {
@@ -29,6 +38,14 @@ impl KeyboardReport {
         bytes[0] = self.modifiers;
         bytes[2..].copy_from_slice(&self.keys);
         bytes
+    }
+}
+
+impl HidReport for KeyboardReport {
+    type Bytes = [u8; 8];
+
+    fn to_bytes(&self) -> [u8; 8] {
+        KeyboardReport::to_bytes(self)
     }
 }
 

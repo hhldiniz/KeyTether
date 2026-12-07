@@ -2,6 +2,7 @@
     "policy_groups": [],
     "policy_version": "$ENV{APPARMOR_POLICY}",
     "write_path": [
-        "/dev/hidg0"
+        "/dev/hidg0",
+        "/dev/hidg1"
     ]
 }

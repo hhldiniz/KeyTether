@@ -124,7 +124,8 @@ jobs:
       - name: Check click review
         run: |
           # clickable.yaml ignores review errors because keytether.apparmor
-          # needs write access to /dev/hidg0. Fail on any other finding.
+          # needs write access to /dev/hidg0 and /dev/hidg1. Fail on any
+          # other finding.
           unexpected=$(sed 's/\x1b\[[0-9;]*m//g' build.log | grep '^ - ' |
             grep -vx ' - security:redflag_fields:keytether.apparmor' || true)
           if [ -n "$unexpected" ]; then
@@ -155,7 +156,9 @@ jobs:
           kernel=$(apt-cache depends linux-image-generic |
             grep -o 'linux-image-[0-9][^ ]*-generic' | head -n 1 | sed 's/^linux-image-//')
           sudo apt-get install -y qemu-system-x86 busybox-static cpio zstd "linux-headers-$kernel"
-      - name: Build type_text example
-        run: cargo build -p keytether-core --example type_text --release --locked --target x86_64-unknown-linux-musl
+      - name: Build type_text and mouse examples
+        run: cargo build -p keytether-core --example type_text --example mouse --release --locked --target x86_64-unknown-linux-musl
       - name: Run gadget test
-        run: tests/gadget/run.sh target/x86_64-unknown-linux-musl/release/examples/type_text
+        run: |
+          examples=target/x86_64-unknown-linux-musl/release/examples
+          tests/gadget/run.sh "$examples/type_text" "$examples/mouse"

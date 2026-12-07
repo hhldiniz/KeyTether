@@ -17,6 +17,8 @@ Window {
     color: theme.palette.normal.background
 
     MainView {
+        id: mainView
+
         anchors.fill: parent
         applicationName: "keytether.hhldiniz"
         anchorToKeyboard: true
@@ -33,6 +35,19 @@ Window {
 
             layout: settings.keyboardLayout
             Component.onCompleted: refresh()
+        }
+
+        MouseBackend {
+            id: mouseBackend
+
+            Component.onCompleted: refresh()
+        }
+
+        function releaseAll() {
+            if (backend.connected)
+                backend.releaseAll()
+            if (mouseBackend.connected)
+                mouseBackend.releaseAll()
         }
 
         Component {
@@ -66,21 +81,24 @@ Window {
             }
         }
 
-        // Retry while the USB keyboard device is not available.
+        // Retry while the USB keyboard or mouse device is not available.
         Timer {
             interval: 2000
             repeat: true
-            running: !backend.connected
-            onTriggered: backend.refresh()
+            running: !backend.connected || !mouseBackend.connected
+            onTriggered: {
+                backend.refresh()
+                mouseBackend.refresh()
+            }
         }
 
-        // Never leave keys held down on the computer when the app goes to
-        // the background.
+        // Never leave keys or mouse buttons held down on the computer when
+        // the app goes to the background.
         Connections {
             target: Qt.application
             onStateChanged: {
-                if (Qt.application.state !== Qt.ApplicationActive && backend.connected)
-                    backend.releaseAll()
+                if (Qt.application.state !== Qt.ApplicationActive)
+                    mainView.releaseAll()
             }
         }
 
@@ -107,25 +125,25 @@ Window {
                         left: parent.left
                         bottom: parent.bottom
                     }
-                    model: [i18n.tr("Keyboard"), i18n.tr("Text")]
-                    onSelectedIndexChanged: {
-                        if (backend.connected)
-                            backend.releaseAll()
-                    }
+                    model: [i18n.tr("Keyboard"), i18n.tr("Text"), i18n.tr("Mouse")]
+                    onSelectedIndexChanged: mainView.releaseAll()
                 }
             }
 
             StatusBar {
                 id: statusBar
 
+                readonly property var device: mouseSection ? mouseBackend : backend
+
                 anchors {
                     top: header.bottom
                     left: parent.left
                     right: parent.right
                 }
-                connected: backend.connected
-                devicePath: backend.devicePath
-                errorText: backend.lastError
+                mouseSection: sections.selectedIndex === 2
+                connected: device.connected
+                devicePath: device.devicePath
+                errorText: device.lastError
                 setupCommand: backend.setupCommand
             }
 
@@ -150,6 +168,17 @@ Window {
                 }
                 visible: sections.selectedIndex === 1
                 backend: backend
+            }
+
+            MouseView {
+                anchors {
+                    top: statusBar.bottom
+                    left: parent.left
+                    right: parent.right
+                    bottom: parent.bottom
+                }
+                visible: sections.selectedIndex === 2
+                backend: mouseBackend
             }
         }
     }

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=KeyTether
-Comment=Use your phone as a wired keyboard
+Comment=Use your phone as a wired keyboard and mouse
 Exec=keytether %U
 Icon=assets/logo.svg
 Terminal=false
