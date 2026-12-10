@@ -23,38 +23,36 @@ Item {
         when: windowShown
 
         Component {
-            id: backendComponent
-
-            QtObject {
-                property var calls: []
-                property string layout: "us"
-                property int latchedModifiers: 0
-
-                function modifierBit(code) {
-                    return { ControlLeft: 0x01, ShiftLeft: 0x02, AltLeft: 0x04, MetaLeft: 0x08 }[code] || 0
-                }
-
-                function press(code) {
-                    calls.push("press " + code)
-                    latchedModifiers ^= modifierBit(code)
-                }
-
-                function release(code) {
-                    calls.push("release " + code)
-                    // Latched modifiers are released with the next key.
-                    if (!modifierBit(code))
-                        latchedModifiers = 0
-                }
-            }
-        }
-
-        Component {
             id: viewComponent
 
             KeyboardView {
                 anchors.fill: parent
                 rows: Layout.functionKeyboard
                 rowWidth: Layout.functionKeyboardWidth
+
+                // Belongs to the view, so it is destroyed with it and not
+                // before.
+                backend: QtObject {
+                    property var calls: []
+                    property string layout: "us"
+                    property int latchedModifiers: 0
+
+                    function modifierBit(code) {
+                        return { ControlLeft: 0x01, ShiftLeft: 0x02, AltLeft: 0x04, MetaLeft: 0x08 }[code] || 0
+                    }
+
+                    function press(code) {
+                        calls.push("press " + code)
+                        latchedModifiers ^= modifierBit(code)
+                    }
+
+                    function release(code) {
+                        calls.push("release " + code)
+                        // Latched modifiers are released with the next key.
+                        if (!modifierBit(code))
+                            latchedModifiers = 0
+                    }
+                }
             }
         }
 
@@ -62,8 +60,8 @@ Item {
         property var view
 
         function init() {
-            backend = createTemporaryObject(backendComponent, testCase)
-            view = createTemporaryObject(viewComponent, root, { backend: backend })
+            view = createTemporaryObject(viewComponent, root)
+            backend = view.backend
             waitForRendering(view)
         }
 
