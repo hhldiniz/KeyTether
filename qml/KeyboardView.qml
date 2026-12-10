@@ -6,14 +6,20 @@ import "layout.js" as Layout
 // Full on-screen keyboard, labelled for the computer's keyboard layout.
 // Modifiers are latched: tap Ctrl, then C, to send Ctrl+C. Fn switches to
 // the function and navigation keys.
+//
+// Set `rows` and `rowWidth` to show other keys, such as
+// Layout.functionKeyboard.
 Item {
     id: root
 
     property var backend
     property bool fnLayer: false
 
-    readonly property var rows: Layout.rows(fnLayer, backend.layout)
-    readonly property real keyUnit: width / 15
+    // Rows of keys (layout.js), each adding up to `rowWidth` key units.
+    property var rows: Layout.rows(fnLayer, backend.layout)
+    property real rowWidth: 15
+
+    readonly property real keyUnit: width / rowWidth
     readonly property real rowHeight: Math.min(height / rows.length, units.gu(9))
     readonly property int shiftBits: backend.modifierBit("ShiftLeft") | backend.modifierBit("ShiftRight")
     readonly property bool shifted: (backend.latchedModifiers & shiftBits) !== 0
@@ -39,8 +45,12 @@ Item {
                     KeyButton {
                         readonly property int modifierBit: root.backend.modifierBit(modelData.code)
 
+                        objectName: modelData.code ? "key_" + modelData.code : ""
                         width: root.keyUnit * modelData.width
                         height: root.rowHeight
+                        // A gap keeps its place in the row but is not a key.
+                        opacity: modelData.gap ? 0 : 1
+                        enabled: !modelData.gap
                         code: modelData.code
                         keyLabel: modelData.label
                         shiftKeyLabel: modelData.shiftLabel

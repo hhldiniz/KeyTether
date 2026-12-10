@@ -7,6 +7,10 @@ An app that turns an Ubuntu Touch device into a wired keyboard and mouse.
 - **Keyboard**: a full on-screen keyboard. Keys are sent while held, so the computer repeats
   them as usual. Modifiers (Shift, Ctrl, Alt, Super, AltGr) are latched: tap Ctrl, then C, to
   send Ctrl+C. **Fn** switches to Esc, F1-F12, Delete, Home, End, Page Up and Page Down.
+- **Function keys**: an alternative keyboard with only F1-F12, the arrows, Home, End, Page Up,
+  Page Down, Insert, Delete, Esc, Tab, Backspace, Space and Enter, with Shift, Ctrl, Super and
+  Alt, all at once and larger than on the full keyboard. Modifiers are latched here too: tap
+  Alt, then F4, to send Alt+F4.
 - **Text**: type with the phone's own keyboard and send the whole text at once, optionally
   followed by Enter.
 - **Keyboard layouts**: English (US) and Portuguese (Brazil, ABNT2). A USB keyboard sends key
@@ -156,7 +160,8 @@ tests/gadget/run.sh "$examples/type_text" "$examples/mouse"
 
 `tests/qml` tests the trackpad with Qt Quick Test, using several simulated fingers: taps,
 two-finger taps, pointer movement, two-finger scrolling in both directions, and holding a mouse
-button while moving. A stand-in backend records what the app would send to the computer. The
+button while moving. It also checks that the function keys keyboard shows every key and sends
+it, with latched modifiers. A stand-in backend records what the app would send to the computer. The
 tests need Qt 5 with QtTest and Lomiri UI Toolkit, as in Clickable's Ubuntu Touch image, and run
 on a virtual X display. CI runs them on every pull request.
 
