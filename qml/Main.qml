@@ -103,6 +103,14 @@ Window {
         }
 
         Page {
+            id: page
+
+            // Indexes of the header sections.
+            readonly property int keyboardSection: 0
+            readonly property int functionKeysSection: 1
+            readonly property int textSection: 2
+            readonly property int mouseSection: 3
+
             anchors.fill: parent
 
             header: PageHeader {
@@ -125,7 +133,7 @@ Window {
                         left: parent.left
                         bottom: parent.bottom
                     }
-                    model: [i18n.tr("Keyboard"), i18n.tr("Text"), i18n.tr("Mouse")]
+                    model: [i18n.tr("Keyboard"), i18n.tr("Function keys"), i18n.tr("Text"), i18n.tr("Mouse")]
                     onSelectedIndexChanged: mainView.releaseAll()
                 }
             }
@@ -140,7 +148,7 @@ Window {
                     left: parent.left
                     right: parent.right
                 }
-                mouseSection: sections.selectedIndex === 2
+                mouseSection: sections.selectedIndex === page.mouseSection
                 connected: device.connected
                 devicePath: device.devicePath
                 errorText: device.lastError
@@ -155,8 +163,24 @@ Window {
                     bottom: parent.bottom
                     margins: units.gu(0.5)
                 }
-                visible: sections.selectedIndex === 0
+                visible: sections.selectedIndex === page.keyboardSection
                 backend: backend
+            }
+
+            // Alternative keyboard with larger function, editing and
+            // navigation keys.
+            KeyboardView {
+                anchors {
+                    top: statusBar.bottom
+                    left: parent.left
+                    right: parent.right
+                    bottom: parent.bottom
+                    margins: units.gu(0.5)
+                }
+                visible: sections.selectedIndex === page.functionKeysSection
+                backend: backend
+                rows: Layout.functionKeyboard
+                rowWidth: Layout.functionKeyboardWidth
             }
 
             TextView {
@@ -166,7 +190,7 @@ Window {
                     right: parent.right
                     bottom: parent.bottom
                 }
-                visible: sections.selectedIndex === 1
+                visible: sections.selectedIndex === page.textSection
                 backend: backend
             }
 
@@ -177,7 +201,7 @@ Window {
                     right: parent.right
                     bottom: parent.bottom
                 }
-                visible: sections.selectedIndex === 2
+                visible: sections.selectedIndex === page.mouseSection
                 backend: mouseBackend
             }
         }

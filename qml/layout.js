@@ -136,3 +136,35 @@ function rows(fnLayer, layoutId) {
         spaceRow(fnLayer, layoutId)
     ]
 }
+
+// Empty space between groups of keys.
+function gap(width) {
+    return { code: "", label: "", shiftLabel: "", width: width, special: true, gap: true }
+}
+
+function functionKeys(first, last) {
+    var keys = []
+    for (var n = first; n <= last; n++)
+        keys.push(special("F" + n, "F" + n, 13 / 12))
+    return keys
+}
+
+// Alternative keyboard with only the function, editing and navigation keys,
+// larger than on the full keyboard. Its keys do not depend on the layout.
+// Every row adds up to `functionKeyboardWidth` units: six function keys, or
+// two groups of three keys with half a key between them, as on a computer
+// keyboard, with the arrows as an inverted T under Delete, End and Page Down.
+var functionKeyboardWidth = 6.5
+
+var functionKeyboard = [
+    functionKeys(1, 6),
+    functionKeys(7, 12),
+    [special("Escape", "Esc"), special("Tab", "Tab"), special("Backspace", "⌫"), gap(0.5),
+     special("Insert", "Ins"), special("Home", "Home"), special("PageUp", "PgUp")],
+    [special("Space", "Space", 2), special("Enter", "Enter"), gap(0.5),
+     special("Delete", "Del"), special("End", "End"), special("PageDown", "PgDn")],
+    [special("ShiftLeft", "Shift", 3), gap(1.5),
+     special("ArrowUp", "↑"), gap(1)],
+    [special("ControlLeft", "Ctrl"), special("MetaLeft", "Super"), special("AltLeft", "Alt"), gap(0.5),
+     special("ArrowLeft", "←"), special("ArrowDown", "↓"), special("ArrowRight", "→")]
+]
